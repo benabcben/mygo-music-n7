@@ -15,11 +15,18 @@
       "ssl.ptlogin2.graph.qq.com",
       "graph.qq.com",
       "api.tencentmusic.com",
+      "mu.y.qq.com",
       "open.weixin.qq.com",
       "lp.open.weixin.qq.com"
     ]
   },
-  "settings": [],
+  "settings": [
+    {
+      "key": "loginMethod",
+      "label": "登录方式",
+      "help": "留空默认使用手机 QQ 音乐 App 扫码登录；如需用 QQ 或微信扫码，可填写 qq 或 wechat。"
+    }
+  ],
   "navigation": [
     {
       "builtin": "home"

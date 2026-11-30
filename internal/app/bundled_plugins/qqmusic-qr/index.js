@@ -14730,15 +14730,59 @@ async function qqFinishSignIn(value) {
   host.storage.set("qqmusic.profile.v1", profile);
   return profile;
 }
+function decodeBase64Bytes(b64) {
+  const clean = String(b64 || "").replace(/^data:[^,]+,/, "").replace(/\s+/g, "");
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const bytes = [];
+  let acc = 0, bits = 0;
+  for (const ch of clean) {
+    if (ch === "=") break;
+    const v = chars.indexOf(ch);
+    if (v < 0) continue;
+    acc = (acc << 6) | v;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((acc >> bits) & 255);
+    }
+  }
+  return new Uint8Array(bytes);
+}
+async function qqMobileSignIn({ fetch: fetch2, prompt, decodeQR: decodeQR2 }) {
+  const createRes = await fetch2(MUSIC, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Referer: "https://y.qq.com/", "User-Agent": "QQMusic 14090008(android 10)" },
+    body: JSON.stringify({ comm: { ct: 23, cv: 0, tmeAppID: "qqmusic" }, req: { module: "music.login.LoginServer", method: "CreateQRCode", param: { tmeAppID: "qqmusic" } } })
+  });
+  if (!createRes.ok) throw new Error("QQ Music login: HTTP " + createRes.status);
+  const createBody = await createRes.json();
+  const data = createBody?.req?.data;
+  if (!data?.qrcode || !data?.qrcodeID) throw new Error("QQ Music login: failed to create QR code");
+  const qr = await decodeQR2(decodeBase64Bytes(data.qrcode));
+  if (typeof qr !== "string" || !qr) throw new Error("QQ Music login: cannot decode QR image");
+  await prompt({ qr, text: "请使用手机 QQ 音乐 App 扫码登录" });
+  const cred = await host.qqMobileQRWait(data.qrcodeID, qr);
+  const loginRes = await fetch2(MUSIC, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Referer: "https://y.qq.com/", "User-Agent": "QQMusic 14090008(android 10)" },
+    body: JSON.stringify({
+      comm: { ct: 11, cv: 14090008, v: 14090008, chid: "10003505", tmeAppID: "qqmusic", tmeLoginType: 6 },
+      req: { module: "music.login.LoginServer", method: "Login", param: { musicid: Number(cred.uin), qrCodeID: data.qrcodeID, token: String(cred.key) } }
+    })
+  });
+  if (!loginRes.ok) throw new Error("QQ Music login: HTTP " + loginRes.status);
+  return session(await loginRes.json(), "QQ Music login");
+}
 async function signIn() {
   const generation = ++signInGeneration;
   const current = () => {
     if (generation !== signInGeneration) throw qqAuthError(host.t("This sign-in attempt was canceled"));
   };
   const method = (typeof host.setting === "function" ? host.setting("loginMethod") || "" : "").trim().toLowerCase();
-  if (method && !["qq", "wechat", "\u5FAE\u4FE1", "wx"].includes(method)) throw qqAuthError(host.t("Login method must be QQ or WeChat"));
-  const isWechat = true;
-  host.signInPrompt({ text: host.t(isWechat ? "Preparing WeChat QR code\u2026" : "Preparing QQ QR code\u2026") });
+  if (method && !["app", "qqmusic", "qq", "wechat", "\u5FAE\u4FE1", "wx"].includes(method)) throw qqAuthError(host.t("Login method must be QQ or WeChat"));
+  const isWechat = method === "wechat" || method === "\u5FAE\u4FE1" || method === "wx";
+  const isQQ = method === "qq";
+  host.signInPrompt({ text: host.t(isWechat ? "Preparing WeChat QR code\u2026" : isQQ ? "Preparing QQ QR code\u2026" : "正在准备 QQ 音乐 App 登录二维码…") });
   const guardedFetch = async (...args) => {
     current();
     const response = await fetch(...args);
@@ -14754,7 +14798,7 @@ async function signIn() {
       deps.randomBytes = await wechatRandom(guardedFetch, (text) => host.crypto.md5(text));
       deps.fetch = wechatCookieFetch(guardedFetch);
     }
-    const session3 = qqSession(await (isWechat ? wechatSignIn(deps) : qqSignIn(deps)));
+    const session3 = qqSession(await (isWechat ? wechatSignIn(deps) : isQQ ? qqSignIn(deps) : qqMobileSignIn(deps)));
     current();
     if (!session3) throw qqAuthError("QQ Music login returned an invalid credential");
     const profile = await qqAccountFor(session3);

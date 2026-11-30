@@ -132,7 +132,7 @@ func (a *app) backdrop(c *ui.Context, art *artwork, tint ui.Color) {
 		gpu := p.Accelerated()
 		div := float32(8)
 		if fog && gpu {
-			div = 2
+			div = 4
 		}
 		cw, ch := int(r.W/div)+1, int(r.H/div)+1
 		bd := &a.backdropCache

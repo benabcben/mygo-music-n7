@@ -116,10 +116,7 @@ func (a *app) scrubber(c *ui.Context, st *scrubState, track, fill ui.Color, heig
 		}
 		switch {
 		case smoking > 0.01 && (pl.Playing() || smoking < 1):
-			// The smoke drifts slowly, under a point a frame at 30 frames
-			// a second, which show it smooth for a quarter of what a 120 Hz
-			// display would draw.
-			p.After(time.Second / 30)
+			p.AnimationFrame()
 		case pl.Playing() && !st.active && dur > 0:
 			// Again when the fill has moved a pixel of the screen, which
 			// takes a good part of a second, rather than every frame.

@@ -22,6 +22,9 @@ func seedN7Plugins(dir string) error {
 	if err := upgradeBundledKugou(dir); err != nil {
 		return err
 	}
+	if err := updateCarQQ(filepath.Join(dir, "qqmusic-qr")); err != nil {
+		return err
+	}
 	marker := filepath.Join(filepath.Dir(dir), ".n7-plugins-installed-v6")
 	if _, err := os.Stat(marker); err == nil {
 		return nil
@@ -119,9 +122,6 @@ func seedN7Plugins(dir string) error {
 		}); err != nil {
 			return err
 		}
-	}
-	if err := updateCarQQ(filepath.Join(dir, "qqmusic-qr")); err != nil {
-		return err
 	}
 	return os.WriteFile(marker, []byte("1\n"), 0600)
 }
@@ -264,11 +264,11 @@ func updateCarQQ(dir string) error {
 	if err != nil {
 		return err
 	}
-	old := "const isWechat = method === \"wechat\" || method === \"\u5fae\u4fe1\" || method === \"wx\";"
-	if strings.Contains(string(data), old) {
-		next := strings.Replace(string(data), old, `const isWechat = true;`, 1)
-		if err := atomicCarWrite(main, []byte(next)); err != nil {
-			return err
+	if !strings.Contains(string(data), "qqMobileSignIn") {
+		if freshJS, err := n7Plugins.ReadFile("bundled_plugins/qqmusic-qr/index.js"); err == nil {
+			if err := atomicCarWrite(main, freshJS); err != nil {
+				return err
+			}
 		}
 	}
 	manifest := filepath.Join(dir, "plugin.json")
@@ -284,7 +284,13 @@ func updateCarQQ(dir string) error {
 		return nil
 	}
 	m["name"] = "QQ\u97f3\u4e50"
-	delete(m, "settings")
+	if freshManifest, err := n7Plugins.ReadFile("bundled_plugins/qqmusic-qr/plugin.json"); err == nil {
+		var fresh map[string]any
+		if json.Unmarshal(freshManifest, &fresh) == nil {
+			m["settings"] = fresh["settings"]
+			m["permissions"] = fresh["permissions"]
+		}
+	}
 	b, err = json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return err

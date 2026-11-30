@@ -25,7 +25,7 @@ var playerStyles = []struct{ id, label string }{
 
 // retroFrameRate is how often what turns is painted: a record or a reel
 // looks as smooth at it as at the display's rate.
-const retroFrameRate = 30
+const retroFrameRate = 60
 
 // Turning, in degrees a second of playback: a record at 33⅓ turns a
 // minute, a cassette's reels about as fast as they look turning.

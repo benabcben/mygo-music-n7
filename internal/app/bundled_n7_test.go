@@ -165,11 +165,11 @@ func TestCarQQUpdate(t *testing.T) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	old := `const isWechat = method === "wechat" || method === "微信" || method === "wx";`
+	old := `const isWechat = true;`
 	if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte(old), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(`{"id":"qqmusic-qr","name":"QQ Music 扫码版","settings":[{"key":"loginMethod"}]}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(`{"id":"qqmusic-qr","name":"QQ Music 扫码版","settings":[]}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "keep"), []byte("user"), 0600); err != nil {
@@ -179,11 +179,11 @@ func TestCarQQUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "index.js"))
-	if !strings.Contains(string(b), "const isWechat = true;") {
-		t.Fatal("WeChat not selected")
+	if strings.Contains(string(b), "const isWechat = true;") || !strings.Contains(string(b), "qqMobileSignIn") {
+		t.Fatal("QQ Music app default login not restored")
 	}
 	b, _ = os.ReadFile(filepath.Join(dir, "plugin.json"))
-	if !strings.Contains(string(b), "QQ音乐") || strings.Contains(string(b), "loginMethod") {
+	if !strings.Contains(string(b), "QQ音乐") || !strings.Contains(string(b), "loginMethod") || !strings.Contains(string(b), "mu.y.qq.com") {
 		t.Fatal("manifest not updated")
 	}
 	b, _ = os.ReadFile(filepath.Join(dir, "keep"))

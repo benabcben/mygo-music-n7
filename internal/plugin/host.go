@@ -152,6 +152,7 @@ func (p *Plugin) installHost(v *vm) error {
 		}),
 		"waitForRedirect": moejs.NativeFunc(p.waitForRedirect(v)),
 		"webSignIn":       moejs.NativeFunc(p.webSignIn(v)),
+		"qqMobileQRWait":  moejs.NativeFunc(p.qqMobileQRWait(v)),
 		"spawn":           moejs.NativeFunc(p.spawn(v)),
 	})
 }
