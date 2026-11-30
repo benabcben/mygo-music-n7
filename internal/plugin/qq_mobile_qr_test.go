@@ -42,3 +42,34 @@ func TestBuildMQTTConnectAndSubscribe(t *testing.T) {
 		t.Fatalf("subscribe packet id != 1")
 	}
 }
+
+func TestParseMQTT5ConnAckRedirect(t *testing.T) {
+	var props []byte
+	props = mqttPutUserProp(props, "server", "11.168.20.221_29001")
+	props = mqttPutUserProp(props, "channelID", "2127292141646237696")
+	props = append(props, 0x1C)
+	props = mqttPutStr(props, "11.168.20.203:29001")
+
+	vh := []byte{0x00, 0x9D}
+	vh = mqttPutVarInt(vh, len(props))
+	vh = append(vh, props...)
+
+	pkt := append([]byte{0x20}, mqttPutVarInt(nil, len(vh))...)
+	pkt = append(pkt, vh...)
+
+	reason, serverRef, err := parseMQTT5ConnAck(pkt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reason != 0x9D || serverRef != "11.168.20.203:29001" {
+		t.Fatalf("got (0x%02x, %q), want (0x9d, 11.168.20.203:29001)", reason, serverRef)
+	}
+
+	reasonOK, refOK, err := parseMQTT5ConnAck([]byte{0x20, 0x03, 0x00, 0x00, 0x00})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reasonOK != 0x00 || refOK != "" {
+		t.Fatalf("got (0x%02x, %q), want (0x00, \"\")", reasonOK, refOK)
+	}
+}

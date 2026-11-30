@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"slices"
 	"strings"
 	"time"
@@ -53,10 +54,31 @@ func (p *Plugin) qqMobileQRWait(v *vm) native {
 }
 
 func runQQMobileQRWait(ctx context.Context, qrcodeID string, onScanned func()) (string, string, error) {
-	dialer := &tls.Dialer{NetDialer: nil}
-	conn, err := dialer.DialContext(ctx, "tcp", "mu.y.qq.com:443")
-	if err != nil {
-		return "", "", err
+	var conn net.Conn
+	var br *bufio.Reader
+	wsPath := "/ws/handshake"
+	for attempt := 0; attempt < 4; attempt++ {
+		c, r, reason, serverRef, err := connectQQMobileMQTT(ctx, wsPath, qrcodeID)
+		if err != nil {
+			return "", "", err
+		}
+		if reason == 0x00 {
+			conn, br = c, r
+			break
+		}
+		_ = c.Close()
+		if reason == 0x9C || reason == 0x9D {
+			if serverRef != "" {
+				wsPath = "/ws/handshake/" + strings.TrimPrefix(serverRef, "/")
+			} else {
+				wsPath = "/ws/handshake"
+			}
+			continue
+		}
+		return "", "", fmt.Errorf("qq mobile qr: MQTT connect rejected (0x%02x)", reason)
+	}
+	if conn == nil {
+		return "", "", errors.New("qq mobile qr: MQTT server redirect limit exceeded")
 	}
 	defer conn.Close()
 	go func() {
@@ -64,40 +86,6 @@ func runQQMobileQRWait(ctx context.Context, qrcodeID string, onScanned func()) (
 		_ = conn.Close()
 	}()
 
-	var keyRaw [16]byte
-	_, _ = rand.Read(keyRaw[:])
-	hs := fmt.Sprintf(
-		"GET /ws/handshake HTTP/1.1\r\nHost: mu.y.qq.com\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: mqtt\r\nOrigin: https://y.qq.com\r\nReferer: https://y.qq.com/\r\nUser-Agent: Mozilla/5.0\r\n\r\n",
-		base64.StdEncoding.EncodeToString(keyRaw[:]),
-	)
-	if _, err := io.WriteString(conn, hs); err != nil {
-		return "", "", err
-	}
-	br := bufio.NewReader(conn)
-	statusLine, err := br.ReadString('\n')
-	if err != nil || !strings.Contains(statusLine, "101") {
-		return "", "", fmt.Errorf("qq mobile qr: websocket handshake failed (%q, %v)", strings.TrimSpace(statusLine), err)
-	}
-	for {
-		line, err := br.ReadString('\n')
-		if err != nil {
-			return "", "", err
-		}
-		if line == "\r\n" || line == "\n" {
-			break
-		}
-	}
-
-	if err := wsWriteBinary(conn, buildMQTTConnect(qrcodeID)); err != nil {
-		return "", "", err
-	}
-	op, data, err := wsReadFrame(br)
-	if err != nil {
-		return "", "", err
-	}
-	if op != 2 || len(data) < 4 || data[0] != 0x20 || data[3] != 0x00 {
-		return "", "", errors.New("qq mobile qr: MQTT connect rejected")
-	}
 	if err := wsWriteBinary(conn, buildMQTTSubscribe(qrcodeID)); err != nil {
 		return "", "", err
 	}
@@ -156,7 +144,7 @@ func runQQMobileQRWait(ctx context.Context, qrcodeID string, onScanned func()) (
 			var msg struct {
 				Cookies struct {
 					Uin struct {
-						Value any `json:"value"`
+						Value json.RawMessage `json:"value"`
 					} `json:"qqmusic_uin"`
 					Key struct {
 						Value string `json:"value"`
@@ -166,14 +154,152 @@ func runQQMobileQRWait(ctx context.Context, qrcodeID string, onScanned func()) (
 			if err := json.Unmarshal(payload, &msg); err != nil {
 				return "", "", err
 			}
-			uin := strings.TrimSpace(fmt.Sprint(msg.Cookies.Uin.Value))
+			uin := strings.TrimSpace(string(msg.Cookies.Uin.Value))
+			if strings.HasPrefix(uin, `"`) {
+				var s string
+				if err := json.Unmarshal(msg.Cookies.Uin.Value, &s); err == nil {
+					uin = strings.TrimSpace(s)
+				}
+			}
 			key := strings.TrimSpace(msg.Cookies.Key.Value)
-			if uin == "" || uin == "<nil>" || key == "" {
+			if uin == "" || uin == "null" || key == "" {
 				return "", "", errors.New("QQ Music app login returned incomplete credentials")
 			}
 			return uin, key, nil
 		}
 	}
+}
+
+func connectQQMobileMQTT(ctx context.Context, wsPath, qrcodeID string) (net.Conn, *bufio.Reader, byte, string, error) {
+	dialer := &tls.Dialer{NetDialer: nil}
+	conn, err := dialer.DialContext(ctx, "tcp", "mu.y.qq.com:443")
+	if err != nil {
+		return nil, nil, 0, "", err
+	}
+	var keyRaw [16]byte
+	_, _ = rand.Read(keyRaw[:])
+	hs := fmt.Sprintf(
+		"GET %s HTTP/1.1\r\nHost: mu.y.qq.com\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: mqtt\r\nOrigin: https://y.qq.com\r\nReferer: https://y.qq.com/\r\nUser-Agent: Mozilla/5.0\r\n\r\n",
+		wsPath,
+		base64.StdEncoding.EncodeToString(keyRaw[:]),
+	)
+	if _, err := io.WriteString(conn, hs); err != nil {
+		_ = conn.Close()
+		return nil, nil, 0, "", err
+	}
+	br := bufio.NewReader(conn)
+	statusLine, err := br.ReadString('\n')
+	if err != nil || !strings.Contains(statusLine, "101") {
+		_ = conn.Close()
+		return nil, nil, 0, "", fmt.Errorf("qq mobile qr: websocket handshake failed (%q, %v)", strings.TrimSpace(statusLine), err)
+	}
+	for {
+		line, err := br.ReadString('\n')
+		if err != nil {
+			_ = conn.Close()
+			return nil, nil, 0, "", err
+		}
+		if line == "\r\n" || line == "\n" {
+			break
+		}
+	}
+	if err := wsWriteBinary(conn, buildMQTTConnect(qrcodeID)); err != nil {
+		_ = conn.Close()
+		return nil, nil, 0, "", err
+	}
+	op, data, err := wsReadFrame(br)
+	if err != nil {
+		_ = conn.Close()
+		return nil, nil, 0, "", err
+	}
+	if op != 2 {
+		_ = conn.Close()
+		return nil, nil, 0, "", fmt.Errorf("qq mobile qr: unexpected ws opcode %d", op)
+	}
+	reason, serverRef, err := parseMQTT5ConnAck(data)
+	if err != nil {
+		_ = conn.Close()
+		return nil, nil, 0, "", err
+	}
+	return conn, br, reason, serverRef, nil
+}
+
+func parseMQTT5ConnAck(pkt []byte) (byte, string, error) {
+	if len(pkt) < 4 || pkt[0] != 0x20 {
+		return 0, "", errors.New("qq mobile qr: invalid CONNACK packet")
+	}
+	remLen, off, err := mqttReadVarInt(pkt[1:])
+	if err != nil {
+		return 0, "", err
+	}
+	pos := 1 + off
+	end := pos + remLen
+	if end > len(pkt) {
+		end = len(pkt)
+	}
+	if pos+2 > end {
+		return 0, "", errors.New("qq mobile qr: short CONNACK header")
+	}
+	reason := pkt[pos+1]
+	pos += 2
+	if pos >= end {
+		return reason, "", nil
+	}
+	propLen, n, err := mqttReadVarInt(pkt[pos:end])
+	if err != nil {
+		return reason, "", nil
+	}
+	pos += n
+	propEnd := pos + propLen
+	if propEnd > end {
+		propEnd = end
+	}
+	var serverRef string
+	for pos < propEnd {
+		propID := pkt[pos]
+		pos++
+		switch propID {
+		case 0x24, 0x25, 0x28, 0x29, 0x2A: // 1-byte
+			pos++
+		case 0x13, 0x21, 0x22: // 2-byte
+			pos += 2
+		case 0x11, 0x27: // 4-byte
+			pos += 4
+		case 0x12, 0x15, 0x1A, 0x1C, 0x1F: // UTF-8 string
+			if pos+2 > propEnd {
+				return reason, serverRef, nil
+			}
+			sl := int(binary.BigEndian.Uint16(pkt[pos : pos+2]))
+			pos += 2
+			if pos+sl > propEnd {
+				return reason, serverRef, nil
+			}
+			if propID == 0x1C {
+				serverRef = string(pkt[pos : pos+sl])
+			}
+			pos += sl
+		case 0x16: // Binary data
+			if pos+2 > propEnd {
+				return reason, serverRef, nil
+			}
+			bl := int(binary.BigEndian.Uint16(pkt[pos : pos+2]))
+			pos += 2 + bl
+		case 0x26: // User Property (key, value)
+			if pos+2 > propEnd {
+				return reason, serverRef, nil
+			}
+			kl := int(binary.BigEndian.Uint16(pkt[pos : pos+2]))
+			pos += 2 + kl
+			if pos+2 > propEnd {
+				return reason, serverRef, nil
+			}
+			vl := int(binary.BigEndian.Uint16(pkt[pos : pos+2]))
+			pos += 2 + vl
+		default:
+			pos = propEnd
+		}
+	}
+	return reason, serverRef, nil
 }
 
 func buildMQTTConnect(qrcodeID string) []byte {

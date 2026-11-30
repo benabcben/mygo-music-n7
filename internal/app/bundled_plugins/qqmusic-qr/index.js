@@ -11459,8 +11459,7 @@ async function request(fetch2, url, options = {}) {
 function query2(p) {
   return Object.keys(p).map((k) => encodeURIComponent(k) + "=" + encodeURIComponent(p[k])).join("&");
 }
-async function wechatSignIn(deps) {
-  if (!deps || ["fetch", "prompt", "sleep", "decodeQR"].some((k) => typeof deps[k] !== "function")) throw new Error("Missing WeChat login dependency");
+async function bootstrapDevice(deps) {
   const random = secureRandom(deps), d = device(random), fetch2 = deps.fetch;
   let now = /* @__PURE__ */ new Date();
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -11484,6 +11483,12 @@ async function wechatSignIn(deps) {
   if (!ds || ds.uid == null || ds.sid == null || !String(ds.uid) || !String(ds.sid)) throw new Error("Missing device session");
   d.uid = String(ds.uid);
   d.sid = String(ds.sid);
+  return d;
+}
+async function wechatSignIn(deps) {
+  if (!deps || ["fetch", "prompt", "sleep", "decodeQR"].some((k) => typeof deps[k] !== "function")) throw new Error("Missing WeChat login dependency");
+  const d = await bootstrapDevice(deps), fetch2 = deps.fetch;
+  const headers2 = { "Content-Type": "application/json", "User-Agent": "QQMusic 14090008(android 10)", Referer: "https://y.qq.com/" };
   const pageURL = CONNECT + "?" + query2({ appid: APP, redirect_uri: "https://y.qq.com/portal/wx_redirect.html?login_type=2&surl=https://y.qq.com/", response_type: "code", scope: "snsapi_login", state: "STATE", href: "https://y.qq.com/mediastyle/music_v17/src/css/popup_wechat.css#wechat_redirect" });
   res = await request(fetch2, pageURL, { headers: { "User-Agent": "Mozilla/5.0" } });
   const page = await res.text(), match = /(?:uuid=|\/connect\/qrcode\/)([A-Za-z0-9_-]+)/.exec(page);
@@ -14635,7 +14640,7 @@ function qqSession(value) {
   if (!value || typeof value !== "object") return null;
   const id = typeof value.musicid === "string" ? value.musicid : "";
   const key = typeof value.musickey === "string" ? value.musickey : "";
-  if (!/^[0-9]+$/.test(id) || !/[1-9]/.test(id) || !key || /[;\s]/.test(key) || ![1, 2].includes(value.loginType)) return null;
+  if (!/^[0-9]+$/.test(id) || !/[1-9]/.test(id) || !key || /[;\s]/.test(key) || ![1, 2, 6].includes(value.loginType)) return null;
   return { ...value, musicid: id, musickey: key, loginType: value.loginType };
 }
 function qqReadSession() {
@@ -14748,30 +14753,75 @@ function decodeBase64Bytes(b64) {
   }
   return new Uint8Array(bytes);
 }
-async function qqMobileSignIn({ fetch: fetch2, prompt, decodeQR: decodeQR2 }) {
+async function qqMobileSignIn(deps) {
+  const { fetch: fetch2, prompt, decodeQR: decodeQR2 } = deps;
+  const d = await bootstrapDevice(deps);
+  const androidComm = {
+    ct: "11",
+    cv: "20090008",
+    v: "20090008",
+    chid: "10003505",
+    tmeAppID: "qqmusic",
+    traceid: `10002_${d.openUdid}_${Math.floor(Date.now() / 1e3)}`,
+    QIMEI36: d.qimei36 || "",
+    OpenUDID: d.openUdid,
+    udid: d.openUdid,
+    uid: d.uid,
+    OpenUDID2: d.openUdid,
+    sid: d.sid,
+    aid: d.androidId,
+    os_ver: "10",
+    phonetype: "MI 6"
+  };
+  const headers2 = { "Content-Type": "application/json", "User-Agent": "QQMusic 20090008(android 10)" };
   const createRes = await fetch2(MUSIC, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Referer: "https://y.qq.com/", "User-Agent": "QQMusic 14090008(android 10)" },
-    body: JSON.stringify({ comm: { ct: 11, cv: 14090008, tmeAppID: "qqmusic" }, req: { module: "music.login.LoginServer", method: "CreateQRCode", param: { tmeAppID: "qqmusic", ct: 11, cv: 14090008 } } })
+    headers: headers2,
+    body: JSON.stringify({
+      comm: { ...androidComm, ct: "23", cv: "0" },
+      req_0: { module: "music.login.LoginServer", method: "CreateQRCode", param: { tmeAppID: "qqmusic", ct: 11, cv: 20090008 } }
+    })
   });
   if (!createRes.ok) throw new Error("QQ Music login: HTTP " + createRes.status);
   const createBody = await createRes.json();
-  const data = createBody?.req?.data;
+  const data = createBody?.req_0?.data || createBody?.req?.data;
   if (!data?.qrcode || !data?.qrcodeID) throw new Error("QQ Music login: failed to create QR code");
   const qr = await decodeQR2(decodeBase64Bytes(data.qrcode));
   if (typeof qr !== "string" || !qr) throw new Error("QQ Music login: cannot decode QR image");
   await prompt({ qr, text: "请使用手机 QQ 音乐 App 扫码登录" });
   const cred = await host.qqMobileQRWait(data.qrcodeID, qr);
+  const uinStr = String(cred.uin || "").trim();
+  if (!/^\d+$/.test(uinStr)) throw new Error("QQ Music login: invalid uin");
+  const loginBodyStr = JSON.stringify({
+    comm: { ...androidComm, tmeLoginType: "6" },
+    req_0: { module: "music.login.LoginServer", method: "Login", param: { musicid: "__QQ_MUSICID__", qrCodeID: data.qrcodeID, token: String(cred.key) } }
+  }).replace('"__QQ_MUSICID__"', uinStr);
   const loginRes = await fetch2(MUSIC, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Referer: "https://y.qq.com/", "User-Agent": "QQMusic 14090008(android 10)" },
-    body: JSON.stringify({
-      comm: { ct: 11, cv: 14090008, v: 14090008, chid: "10003505", tmeAppID: "qqmusic", tmeLoginType: 6 },
-      req: { module: "music.login.LoginServer", method: "Login", param: { musicid: Number(cred.uin), qrCodeID: data.qrcodeID, token: String(cred.key) } }
-    })
+    headers: headers2,
+    body: loginBodyStr
   });
   if (!loginRes.ok) throw new Error("QQ Music login: HTTP " + loginRes.status);
-  return session(await loginRes.json(), "QQ Music login");
+  const loginBody = await loginRes.json();
+  const r = loginBody?.req_0 || loginBody?.req;
+  if (!loginBody || typeof loginBody.code !== "number" || !r || typeof r.code !== "number") throw new Error("QQ Music login: malformed response");
+  if (loginBody.code !== 0 || r.code !== 0 || r.subcode) {
+    const qqMobileV4 = true;
+    void qqMobileV4;
+    throw new Error(`QQ Music login rejected: ${loginBody.code}/${r.code}/${r.subcode || 0} ${r.data?.errMsg || ""}`);
+  }
+  const sdata = r.data;
+  if (!sdata || typeof sdata !== "object") throw new Error("QQ Music login: missing session");
+  const id = sdata.str_musicid || (typeof sdata.musicid === "string" ? sdata.musicid : Number.isSafeInteger(sdata.musicid) ? String(sdata.musicid) : uinStr);
+  const ltype = Number(sdata.loginType) || 2;
+  if (!/^\d+$/.test(String(id)) || !/[1-9]/.test(String(id)) || typeof sdata.musickey !== "string" || !sdata.musickey || /[;\s]/.test(sdata.musickey)) throw new Error("QQ Music login: invalid session");
+  const result = { musicid: String(id), musickey: sdata.musickey, loginType: ltype, device: d };
+  for (const key of ["nick", "logo", "encryptUin", "openid", "refresh_token", "unionid", "refresh_key"]) if (typeof sdata[key] === "string" && sdata[key]) result[key] = sdata[key];
+  for (const key of ["musickeyCreateTime", "keyExpiresIn"]) {
+    const n = Number(sdata[key]);
+    if (Number.isSafeInteger(n) && n > 0) result[key] = n;
+  }
+  return result;
 }
 async function signIn() {
   const generation = ++signInGeneration;
@@ -14797,6 +14847,17 @@ async function signIn() {
     if (isWechat) {
       deps.randomBytes = await wechatRandom(guardedFetch, (text) => host.crypto.md5(text));
       deps.fetch = wechatCookieFetch(guardedFetch);
+    } else if (!isQQ) {
+      let c = 0;
+      const seed = Date.now() + ":" + Math.random();
+      deps.randomBytes = function qqMobileRandom(n) {
+        const out = [];
+        while (out.length < n) {
+          const h = host.crypto.md5(seed + ":" + c++);
+          for (let i = 0; i < h.length && out.length < n; i += 2) out.push(parseInt(h.slice(i, i + 2), 16));
+        }
+        return out;
+      };
     }
     const session3 = qqSession(await (isWechat ? wechatSignIn(deps) : isQQ ? qqSignIn(deps) : qqMobileSignIn(deps)));
     current();
