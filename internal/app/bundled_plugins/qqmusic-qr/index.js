@@ -14752,7 +14752,7 @@ async function qqMobileSignIn({ fetch: fetch2, prompt, decodeQR: decodeQR2 }) {
   const createRes = await fetch2(MUSIC, {
     method: "POST",
     headers: { "Content-Type": "application/json", Referer: "https://y.qq.com/", "User-Agent": "QQMusic 14090008(android 10)" },
-    body: JSON.stringify({ comm: { ct: 23, cv: 0, tmeAppID: "qqmusic" }, req: { module: "music.login.LoginServer", method: "CreateQRCode", param: { tmeAppID: "qqmusic" } } })
+    body: JSON.stringify({ comm: { ct: 11, cv: 14090008, tmeAppID: "qqmusic" }, req: { module: "music.login.LoginServer", method: "CreateQRCode", param: { tmeAppID: "qqmusic", ct: 11, cv: 14090008 } } })
   });
   if (!createRes.ok) throw new Error("QQ Music login: HTTP " + createRes.status);
   const createBody = await createRes.json();

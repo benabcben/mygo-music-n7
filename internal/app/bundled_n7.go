@@ -264,7 +264,7 @@ func updateCarQQ(dir string) error {
 	if err != nil {
 		return err
 	}
-	if !strings.Contains(string(data), "qqMobileSignIn") {
+	if !strings.Contains(string(data), "qqMobileSignIn") || !strings.Contains(string(data), `param: { tmeAppID: "qqmusic", ct: 11, cv: 14090008 }`) {
 		if freshJS, err := n7Plugins.ReadFile("bundled_plugins/qqmusic-qr/index.js"); err == nil {
 			if err := atomicCarWrite(main, freshJS); err != nil {
 				return err
