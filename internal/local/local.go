@@ -24,6 +24,7 @@ import (
 	"sync/atomic"
 
 	"mygo-music/internal/i18n"
+	"mygo-music/internal/lyrics"
 	"mygo-music/internal/music"
 )
 
@@ -532,17 +533,184 @@ func (s *Source) PostComment(trackID, text string) (*music.Comment, error) {
 // lrcTime is how a line of LRC starts, which tells it from plain words.
 var lrcTime = regexp.MustCompile(`\[\d+:\d{2}`)
 
-// Lyrics answers the .lrc beside the file, or else what's in its tags if it's
-// timed: plain words can't follow the song.
+func (s *Source) lyricsCacheDir() string       { return filepath.Join(s.dir, "lyrics") }
+func (s *Source) cachedLyricsPath(id string) string { return filepath.Join(s.lyricsCacheDir(), id+".lrc") }
+
+func (s *Source) hiddenSet() map[string]bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make(map[string]bool, len(s.lib.Hidden))
+	for _, p := range s.lib.Hidden {
+		out[p] = true
+	}
+	return out
+}
+
+// TrackPath returns the on-disk path of track id, or "" if unavailable.
+func (s *Source) TrackPath(id string) string {
+	if it, ok := s.cat.Load().byID[id]; ok {
+		return it.Path
+	}
+	return ""
+}
+
+// HiddenCount returns how many tracks are hidden from the library list.
+func (s *Source) HiddenCount() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.lib.Hidden)
+}
+
+// RestoreHidden clears the hidden-tracks list and triggers a rescan so all
+// hidden files still on disk reappear.
+func (s *Source) RestoreHidden() error {
+	err := s.change(func() error {
+		s.lib.Hidden = nil
+		return nil
+	}, false)
+	if err != nil {
+		return err
+	}
+	s.Rescan()
+	s.notify()
+	return nil
+}
+
+func (s *Source) removeTrackRefsLocked(id string) {
+	s.lib.Likes = slices.DeleteFunc(s.lib.Likes, func(x string) bool { return x == id })
+	s.lib.Recent = slices.DeleteFunc(s.lib.Recent, func(x string) bool { return x == id })
+	for i := range s.lib.Playlists {
+		s.lib.Playlists[i].Tracks = slices.DeleteFunc(s.lib.Playlists[i].Tracks, func(x string) bool { return x == id })
+	}
+}
+
+func (s *Source) dropFromCatalog(id string, updateIndex bool) {
+	prev := s.cat.Load()
+	entries := make(map[string]entry, len(prev.items))
+	var list []entry
+	for _, it := range prev.items {
+		if it.id == id {
+			continue
+		}
+		entries[it.Path] = it.entry
+		list = append(list, it.entry)
+	}
+	s.cat.Store(buildCatalog(list))
+	if updateIndex {
+		s.saveIndex(entries)
+	}
+	s.notify()
+}
+
+// HideTrack removes a local track from the library listing and playlists while
+// leaving the underlying audio file untouched on disk.
+func (s *Source) HideTrack(id string) error {
+	it, ok := s.cat.Load().byID[id]
+	if !ok {
+		return music.ErrUnavailable
+	}
+	abs := cleanPath(it.Path)
+	if err := s.change(func() error {
+		if !slices.Contains(s.lib.Hidden, abs) {
+			s.lib.Hidden = append(s.lib.Hidden, abs)
+		}
+		s.removeTrackRefsLocked(id)
+		return nil
+	}, false); err != nil {
+		return err
+	}
+	s.dropFromCatalog(id, false)
+	return nil
+}
+
+// DeleteTrackFile permanently deletes the audio file from disk and removes the
+// track from the local catalog and playlists.
+func (s *Source) DeleteTrackFile(id string) error {
+	it, ok := s.cat.Load().byID[id]
+	if !ok {
+		return music.ErrUnavailable
+	}
+	if err := os.Remove(it.Path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	_ = os.Remove(s.cachedLyricsPath(id))
+	abs := cleanPath(it.Path)
+	if err := s.change(func() error {
+		s.lib.Hidden = slices.DeleteFunc(s.lib.Hidden, func(p string) bool { return p == abs })
+		s.removeTrackRefsLocked(id)
+		return nil
+	}, false); err != nil {
+		return err
+	}
+	s.dropFromCatalog(id, true)
+	return nil
+}
+
+// SaveLyrics persists recognized timed LRC lyrics in the app cache and, when
+// writable, as a sidecar .lrc file beside the audio file (replacing any empty
+// or placeholder .lrc such as "[00:00.00]暂无歌词").
+func (s *Source) SaveLyrics(id, lrc string) error {
+	lrc = strings.TrimSpace(strings.TrimPrefix(lrc, "\xef\xbb\xbf"))
+	if lrc == "" || lyrics.IsPlaceholderLRC(lrc) {
+		return nil
+	}
+	it, ok := s.cat.Load().byID[id]
+	if !ok {
+		return music.ErrUnavailable
+	}
+	if err := writeAtomic(s.cachedLyricsPath(id), []byte(lrc+"\n")); err != nil {
+		return err
+	}
+	if it.Path != "" {
+		base := strings.TrimSuffix(it.Path, filepath.Ext(it.Path))
+		sidecar := base + ".lrc"
+		writeSidecar := true
+		for _, ext := range []string{".lrc", ".LRC"} {
+			p := base + ext
+			b, err := os.ReadFile(p)
+			if err != nil {
+				continue
+			}
+			if !lyrics.IsPlaceholderLRC(strings.TrimPrefix(string(b), "\xef\xbb\xbf")) {
+				writeSidecar = false
+				break
+			}
+			sidecar = p
+		}
+		if writeSidecar {
+			_ = os.WriteFile(sidecar, []byte(lrc+"\n"), 0o644)
+		}
+	}
+	return nil
+}
+
+func readValidLRCFile(path string) (string, bool) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", false
+	}
+	text := strings.TrimPrefix(string(b), "\xef\xbb\xbf")
+	if lyrics.IsPlaceholderLRC(text) {
+		return "", false
+	}
+	return text, true
+}
+
+// Lyrics answers cached generated lyrics, the .lrc beside the file, or else
+// what's in its tags if it's timed and non-placeholder: plain words can't follow
+// the song.
 func (s *Source) Lyrics(id string) (*music.Lyrics, error) {
 	it, ok := s.cat.Load().byID[id]
 	if !ok {
 		return nil, music.ErrUnavailable
 	}
+	if text, ok := readValidLRCFile(s.cachedLyricsPath(id)); ok {
+		return &music.Lyrics{LRC: text}, nil
+	}
 	base := strings.TrimSuffix(it.Path, filepath.Ext(it.Path))
 	for _, ext := range []string{".lrc", ".LRC"} {
-		if b, err := os.ReadFile(base + ext); err == nil {
-			return &music.Lyrics{LRC: strings.TrimPrefix(string(b), "\xef\xbb\xbf")}, nil
+		if text, ok := readValidLRCFile(base + ext); ok {
+			return &music.Lyrics{LRC: text}, nil
 		}
 	}
 	f, err := os.Open(it.Path)
@@ -554,7 +722,7 @@ func (s *Source) Lyrics(id string) (*music.Lyrics, error) {
 	if info, err := f.Stat(); err == nil {
 		size = info.Size()
 	}
-	if t := readTags(f, fileType(f, it.Path), size); lrcTime.MatchString(t.lyrics) {
+	if t := readTags(f, fileType(f, it.Path), size); lrcTime.MatchString(t.lyrics) && !lyrics.IsPlaceholderLRC(t.lyrics) {
 		return &music.Lyrics{LRC: t.lyrics}, nil
 	}
 	return &music.Lyrics{}, nil
@@ -609,7 +777,8 @@ func (s *Source) RemoteUse(deviceID string) error          { return music.ErrUns
 // now, and back when their folder is.
 type library struct {
 	Folders   []string   `json:"folders,omitempty"`
-	Likes     []string   `json:"likes,omitempty"` // newest first
+	Hidden    []string   `json:"hidden,omitempty"` // paths removed from list only
+	Likes     []string   `json:"likes,omitempty"`  // newest first
 	Playlists []playlist `json:"playlists,omitempty"`
 	Recent    []string   `json:"recent,omitempty"` // last played first
 }

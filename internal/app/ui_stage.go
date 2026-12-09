@@ -104,7 +104,11 @@ func (a *app) stage(c *ui.Context, tr *music.Track, accent ui.Color) {
 	if len(lines) == 0 {
 		box.Children(func() {
 			quietUnder(ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center(), dim).Children(func() {
-				if !loaded {
+				if !loaded || a.recognizingLocalLyrics(tr) {
+					if a.recognizingLocalLyrics(tr) {
+						ui.Text(c, T("Recognizing lyrics for this local song…")).FontSize(26).FontWeight(700).TextColor(white.Alpha(0.55))
+						return
+					}
 					stageSkeleton(c, npShimmer(c), f, w)
 					return
 				}

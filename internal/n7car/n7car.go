@@ -25,6 +25,15 @@ func OnCommand(fn func(string, time.Duration)) {
 	})
 }
 
+// InstallAPK triggers the Android system PackageInstaller for apkPath.
+func InstallAPK(ctx context.Context, apkPath string) (needsPermission bool, err error) {
+	var res struct {
+		NeedsPermission bool `json:"needsPermission"`
+	}
+	err = Call(ctx, "installApk", map[string]any{"path": apkPath}, &res)
+	return res.NeedsPermission, err
+}
+
 // OnVoice registers fn to receive BYD AutoVoice commands beyond basic transport controls.
 func OnVoice(fn func(method, params string)) {
 	mygo.Native("n7car").On("voice", func(data []byte) {

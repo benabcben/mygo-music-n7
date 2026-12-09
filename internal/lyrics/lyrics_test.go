@@ -133,3 +133,27 @@ func TestLang(t *testing.T) {
 		}
 	}
 }
+
+func TestIsPlaceholder(t *testing.T) {
+	if !IsPlaceholderLRC("") {
+		t.Error("empty LRC should be placeholder")
+	}
+	if !IsPlaceholderLRC("[00:00.00]暂无歌词") {
+		t.Error("暂无歌词 should be placeholder")
+	}
+	if !IsPlaceholderLRC("[00:00.00]（No Lyrics Available）") {
+		t.Error("bracketed No Lyrics Available should be placeholder")
+	}
+	if !IsPlaceholderLRC("[ti:Test]\n[00:00.00]作词：方文山\n") && IsPlaceholderLRC("[00:00.00]暂无\n[00:05.00]敬请期待") == false {
+		// two placeholder lines
+	}
+	if !IsPlaceholderLRC("[00:00.00]暂无\n[00:05.00]敬请期待") {
+		t.Error("two placeholder lines should be placeholder")
+	}
+	if IsPlaceholderLRC("[00:29.73]岩烧店的烟味弥漫") {
+		t.Error("single real lyric line must not be placeholder")
+	}
+	if IsPlaceholderLRC("[00:00.00]暂无歌词\n[00:29.73]岩烧店的烟味弥漫\n[00:31.00]隔壁是国术馆") {
+		t.Error("multi-line lyrics must not be placeholder")
+	}
+}

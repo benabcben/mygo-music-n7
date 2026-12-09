@@ -1410,3 +1410,105 @@ func TestWAVWithID3(t *testing.T) {
 		t.Errorf("track: %+v", tr)
 	}
 }
+
+func TestHideDeleteAndSaveLyrics(t *testing.T) {
+	dir := t.TempDir()
+	dataDir := t.TempDir()
+	p1 := filepath.Join(dir, "one.wav")
+	p2 := filepath.Join(dir, "two.wav")
+	b1 := wavWith([2]string{"INAM", "Song One"})
+	b2 := wavWith([2]string{"INAM", "Song Two"})
+	write(t, p1, b1)
+	write(t, p2, b2)
+
+	s := New(dataDir)
+	s.AddFolders(dir)
+	wait(t, s)
+	if s.TrackCount() != 2 {
+		t.Fatalf("TrackCount = %d, want 2", s.TrackCount())
+	}
+
+	t1 := songNamed(t, s, "Song One")
+	t2 := songNamed(t, s, "Song Two")
+
+	// Save lyrics caches into app dir and sidecar .lrc, and persists across Lyrics().
+	lrc := "[00:01.00]Hello car world"
+	if err := s.SaveLyrics(t1.ID, lrc); err != nil {
+		t.Fatal(err)
+	}
+	gotLrc, err := s.Lyrics(t1.ID)
+	if err != nil || gotLrc == nil || !strings.Contains(gotLrc.LRC, "Hello car world") {
+		t.Fatalf("Lyrics after SaveLyrics = %+v, %v", gotLrc, err)
+	}
+
+	// HideTrack removes from catalog & playlists, keeps file on disk, and survives Rescan.
+	if err := s.HideTrack(t1.ID); err != nil {
+		t.Fatal(err)
+	}
+	if s.TrackCount() != 1 || s.HiddenCount() != 1 {
+		t.Fatalf("after HideTrack: count=%d hidden=%d", s.TrackCount(), s.HiddenCount())
+	}
+	if _, err := os.Stat(p1); err != nil {
+		t.Fatalf("HideTrack deleted disk file: %v", err)
+	}
+	s.Rescan()
+	wait(t, s)
+	if s.TrackCount() != 1 {
+		t.Fatalf("after Rescan hidden track reappeared: count=%d", s.TrackCount())
+	}
+
+	// RestoreHidden restores the hidden track.
+	if err := s.RestoreHidden(); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, s)
+	if s.TrackCount() != 2 || s.HiddenCount() != 0 {
+		t.Fatalf("after RestoreHidden: count=%d hidden=%d", s.TrackCount(), s.HiddenCount())
+	}
+
+	// DeleteTrackFile removes the file from disk and from the catalog.
+	if err := s.DeleteTrackFile(t2.ID); err != nil {
+		t.Fatal(err)
+	}
+	if s.TrackCount() != 1 {
+		t.Fatalf("after DeleteTrackFile: count=%d", s.TrackCount())
+	}
+	if _, err := os.Stat(p2); !os.IsNotExist(err) {
+		t.Fatalf("DeleteTrackFile kept disk file: %v", err)
+	}
+}
+
+func TestPlaceholderSidecarLyricsIgnoredAndReplaced(t *testing.T) {
+	dir := t.TempDir()
+	dataDir := t.TempDir()
+	p := filepath.Join(dir, "nunchucks.wav")
+	sidecar := filepath.Join(dir, "nunchucks.lrc")
+	write(t, p, wavWith([2]string{"INAM", "Nunchucks"}))
+	write(t, sidecar, []byte("[00:00.00]暂无歌词"))
+
+	s := New(dataDir)
+	s.AddFolders(dir)
+	wait(t, s)
+	tr := songNamed(t, s, "Nunchucks")
+
+	got, err := s.Lyrics(tr.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.LRC != "" {
+		t.Fatalf("placeholder sidecar should be ignored, got %q", got.LRC)
+	}
+
+	realLRC := "[00:29.73]Line one\n[00:31.00]Line two"
+	if err := s.SaveLyrics(tr.ID, realLRC); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.Lyrics(tr.ID)
+	if err != nil || !strings.Contains(got.LRC, "Line one") {
+		t.Fatalf("Lyrics after replacing placeholder = %+v, %v", got, err)
+	}
+	b, err := os.ReadFile(sidecar)
+	if err != nil || !strings.Contains(string(b), "Line one") {
+		t.Fatalf("sidecar not replaced: %q, %v", string(b), err)
+	}
+}

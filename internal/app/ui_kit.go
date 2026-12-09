@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"runtime"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -14,6 +15,9 @@ type palette struct {
 	dark      bool
 	bg        ui.Color // the content's background
 	sidebar   ui.Color // under the sidebar where no material shows
+	surface   ui.Color // elevated glass card / floating dock fill
+	surfaceHi ui.Color // higher-elevation / hover chip fill
+	rim       ui.Color // crisp specular hairline border
 	text      ui.Color
 	muted     ui.Color
 	faint     ui.Color
@@ -41,31 +45,37 @@ func paletteFor(t *ui.Theme) palette {
 	if t.Dark {
 		return palette{
 			dark:      true,
-			bg:        ui.Hex("#141416"),
-			sidebar:   ui.Hex("#1c1c1f"),
-			text:      ui.Hex("#f5f5f7"),
-			muted:     ui.RGBA(235, 235, 245, 0.56),
-			faint:     ui.RGBA(235, 235, 245, 0.3),
-			hairline:  ui.RGBA(255, 255, 255, 0.07),
-			hover:     ui.RGBA(255, 255, 255, 0.06),
-			press:     ui.RGBA(255, 255, 255, 0.1),
-			accent:    ui.Oklch(0.66, 0.2, 22),
+			bg:        ui.Hex("#0b0c10"),
+			sidebar:   ui.Hex("#111318"),
+			surface:   ui.Hex("#181a22"),
+			surfaceHi: ui.Hex("#212430"),
+			rim:       ui.RGBA(255, 255, 255, 0.09),
+			text:      ui.Hex("#f6f7fa"),
+			muted:     ui.RGBA(226, 232, 245, 0.62),
+			faint:     ui.RGBA(220, 228, 242, 0.34),
+			hairline:  ui.RGBA(255, 255, 255, 0.08),
+			hover:     ui.RGBA(255, 255, 255, 0.065),
+			press:     ui.RGBA(255, 255, 255, 0.115),
+			accent:    ui.Oklch(0.66, 0.21, 18),
 			onAccent:  ui.Hex("#ffffff"),
-			cardShade: ui.RGBA(0, 0, 0, 0.45),
+			cardShade: ui.RGBA(0, 0, 0, 0.58),
 		}
 	}
 	return palette{
-		bg:        ui.Hex("#ffffff"),
-		sidebar:   ui.Hex("#f4f4f6"),
-		text:      ui.Hex("#1d1d1f"),
-		muted:     ui.RGBA(60, 60, 67, 0.62),
-		faint:     ui.RGBA(60, 60, 67, 0.32),
-		hairline:  ui.RGBA(0, 0, 0, 0.07),
-		hover:     ui.RGBA(0, 0, 0, 0.04),
-		press:     ui.RGBA(0, 0, 0, 0.08),
-		accent:    ui.Oklch(0.6, 0.21, 24),
+		bg:        ui.Hex("#f8f9fb"),
+		sidebar:   ui.Hex("#eff1f5"),
+		surface:   ui.Hex("#ffffff"),
+		surfaceHi: ui.Hex("#e8ebf2"),
+		rim:       ui.RGBA(15, 23, 42, 0.09),
+		text:      ui.Hex("#14161d"),
+		muted:     ui.RGBA(45, 52, 68, 0.64),
+		faint:     ui.RGBA(45, 52, 68, 0.36),
+		hairline:  ui.RGBA(15, 23, 42, 0.08),
+		hover:     ui.RGBA(15, 23, 42, 0.045),
+		press:     ui.RGBA(15, 23, 42, 0.085),
+		accent:    ui.Oklch(0.58, 0.22, 20),
 		onAccent:  ui.Hex("#ffffff"),
-		cardShade: ui.RGBA(0, 0, 0, 0.16),
+		cardShade: ui.RGBA(15, 23, 42, 0.16),
 	}
 }
 
@@ -124,9 +134,38 @@ func roundButton(c *ui.Context, size float32, color ui.Color, label string) ui.E
 	return b
 }
 
+// heroPlayButton is a solid circular play/pause disc with subtle elevation
+// and tactile press feedback.
+func heroPlayButton(c *ui.Context, playing bool, discSize float32, bg, fg ui.Color) ui.Element {
+	b := ui.ButtonBase(c).Size(discSize, discSize).Center().Radius(999).Label(T("Play/Pause")).TextColor(fg).
+		FocusRing(false).Shadow(0, 4, 14, -2, ui.RGBA(0, 0, 0, 0.38))
+	fill := bg
+	if b.Hovered() {
+		fill = bg.Mix(ui.RGB(255, 255, 255), 0.12)
+	}
+	b.Background(b.AnimateColor("bg", fill, ui.Animation{Duration: 120 * time.Millisecond}))
+	pose := ui.Pose{}
+	switch {
+	case b.Pressed():
+		pose.Scale = 0.90
+	case b.Hovered():
+		pose.Scale = 1.04
+	}
+	b.AnimatePose(pose, ui.Snappy)
+	b.Children(func() { playPause(c, b, playing, discSize*0.46) })
+	return b
+}
+
 // pillButton is a rounded button with an icon and a label.
 func pillButton(c *ui.Context, icon *ui.SVG, label string, bg, fg ui.Color) ui.Element {
-	b := ui.ButtonBase(c).Height(36).PaddingX(18).Gap(8).Radius(999).AlignItems(ui.Center).TextColor(fg)
+	h := float32(38)
+	if runtime.GOOS == "android" {
+		h = 40
+	}
+	b := ui.ButtonBase(c).Height(h).PaddingX(20).Gap(8).Radius(999).AlignItems(ui.Center).TextColor(fg)
+	if bg.A > 0 {
+		b.Border(0.5, ui.RGBA(255, 255, 255, 0.12))
+	}
 	fill := bg
 	if b.Hovered() {
 		fill = bg.Mix(ui.RGB(255, 255, 255), 0.12)
@@ -146,10 +185,20 @@ func pillButton(c *ui.Context, icon *ui.SVG, label string, bg, fg ui.Color) ui.E
 	return b
 }
 
+// kickerBadge draws a compact pill category badge over header titles.
+func kickerBadge(c *ui.Context, label string, p palette) ui.Element {
+	b := ui.Box(c).Padding(3, 10).Radius(999).AlignSelf(ui.Start).
+		Background(p.accent.Alpha(0.14)).Border(0.5, p.accent.Alpha(0.28))
+	b.Children(func() {
+		ui.Text(c, label).FontSize(11.5).FontWeight(700).LetterSpacing(0.5).TextColor(p.accent).SingleLine()
+	})
+	return b
+}
+
 // cover shows an artwork, or a placeholder of the same size while it loads.
 func (a *app) cover(c *ui.Context, url string, px int, size, radius float32) ui.Element {
 	p := a.pal
-	box := ui.Box(c).Size(size, size).Radius(radius).Center()
+	box := ui.Box(c).Size(size, size).Radius(radius).Border(0.5, p.rim).Center()
 	bmp := bitmap(a.art.get(sized(url, px), false))
 	in := artIn(box, bmp)
 	if in < 1 {

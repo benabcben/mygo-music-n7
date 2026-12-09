@@ -65,12 +65,12 @@ func (a *app) albumHeader(c *ui.Context, d *albumData) {
 	al := &d.album.Album
 	tracks := d.album.Tracks
 	ui.Row(c).Gap(28).AlignItems(ui.End).Padding(0, 0, 26, 0).Children(func() {
-		ui.Box(c).Size(212, 212).Radius(14).Shadow(0, 18, 40, -10, p.cardShade).Children(func() {
-			a.coverFill(c, al.ImageURL, 600, 14)
+		ui.Box(c).Size(212, 212).Radius(16).Border(0.5, p.rim).Shadow(0, 22, 48, -12, p.cardShade).Children(func() {
+			a.coverFill(c, al.ImageURL, 600, 16)
 		})
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
-			ui.Text(c, T("Album")).FontSize(12).FontWeight(600).TextColor(p.accent)
-			ui.Text(c, al.Name).FontSize(30).FontWeight(800).LetterSpacing(-0.6).MaxLines(2).LineHeight(1.2)
+			kickerBadge(c, T("Album"), p)
+			ui.Text(c, al.Name).FontSize(32).FontWeight(800).LetterSpacing(-0.7).MaxLines(2).LineHeight(1.18)
 			ui.RichText(c).FontSize(13).TextColor(p.muted).Children(func() {
 				for i, ar := range al.Artists {
 					if i > 0 {
@@ -99,7 +99,7 @@ func (a *app) albumHeader(c *ui.Context, d *albumData) {
 					if al.Saved {
 						icon, label = iconCheck, T("Saved")
 					}
-					if pillButton(c.Key("save"), icon, label, p.hover.Over(p.bg), p.text).Clicked() {
+					if pillButton(c.Key("save"), icon, label, p.surface, p.text).Border(0.5, p.rim).Clicked() {
 						a.toggleAlbumSaved(a.library, d)
 					}
 				}

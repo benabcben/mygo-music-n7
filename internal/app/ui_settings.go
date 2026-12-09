@@ -464,6 +464,85 @@ func (a *app) settingsSections(c *ui.Context, p palette) []settingsSection {
 		add("podcasts", T("Podcasts"), iconPodcast, func(row settingsRow, block settingsBlock) { a.captionSettings(row, c) })
 	}
 
+		add("local-lyrics", T("Local Lyrics"), iconLyrics, func(row settingsRow, block settingsBlock) {
+		on := s.localAutoLyricsEnabled()
+		row(T("Auto-Match Local Lyrics"), T("Automatically match or transcribe lyrics on first play and save them permanently for offline display"), func() {
+			if ui.Switch(c.Key("local-auto-lyrics"), &on).Label(T("Auto-Match Local Lyrics")).Changed() {
+				v := on
+				s.LocalAutoLyrics = &v
+				a.changed()
+				if v {
+					a.localLyricsTried = nil
+					a.maybeAutoRecognizeLocalLyrics()
+				}
+			}
+		})
+		row(T("AI Recognition Service"), T("Optional domestic API for smart tag cleanup or singing-to-lyrics recognition when online matching finds nothing"), func() {
+			labels := make([]string, len(localLyricsProviders))
+			at := 0
+			for i, sp := range localLyricsProviders {
+				labels[i] = sp.label
+				if sp.id == s.LocalLyricsProvider {
+					at = i
+				}
+			}
+			if i, ok := choice(c, "local-lyrics-provider", T("AI Recognition Service"), labels, at); ok {
+				spec := localLyricsProviders[i]
+				s.LocalLyricsProvider = spec.id
+				s.LocalLyricsBaseURL = spec.defaultBase
+				s.LocalLyricsModel = spec.defaultModel
+				a.changed()
+				a.localLyricsTried = nil
+				a.maybeAutoRecognizeLocalLyrics()
+			}
+		})
+		if s.LocalLyricsProvider != "" {
+			spec := providerSpecFor(s.LocalLyricsProvider)
+			if s.LocalLyricsBaseURL == "" && spec.defaultBase != "" {
+				s.LocalLyricsBaseURL = spec.defaultBase
+			}
+			if s.LocalLyricsModel == "" && spec.defaultModel != "" {
+				s.LocalLyricsModel = spec.defaultModel
+			}
+			row(T("API Key"), T("Stored locally on this device only"), func() {
+				in := ui.TextInput(c.Key("local-lyrics-key"), &s.LocalLyricsAPIKey).Width(240).Placeholder("sk-...").Label(T("API Key")).FontSize(13)
+				if in.Changed() {
+					a.localLyricsDirty = true
+				}
+				if a.localLyricsDirty && (in.Submitted() || !in.Focused()) {
+					a.localLyricsDirty = false
+					_ = s.save()
+					a.localLyricsTried = nil
+					a.maybeAutoRecognizeLocalLyrics()
+				}
+			})
+			row(T("API Base URL"), T("OpenAI-compatible endpoint URL"), func() {
+				in := ui.TextInput(c.Key("local-lyrics-url"), &s.LocalLyricsBaseURL).Width(240).Placeholder("https://api.siliconflow.cn/v1").Label(T("API Base URL")).FontSize(13)
+				if in.Changed() {
+					a.localLyricsDirty = true
+				}
+				if a.localLyricsDirty && (in.Submitted() || !in.Focused()) {
+					a.localLyricsDirty = false
+					_ = s.save()
+					a.localLyricsTried = nil
+					a.maybeAutoRecognizeLocalLyrics()
+				}
+			})
+			row(T("Model Name"), T("ASR or chat model identifier"), func() {
+				in := ui.TextInput(c.Key("local-lyrics-model"), &s.LocalLyricsModel).Width(240).Placeholder(spec.defaultModel).Label(T("Model Name")).FontSize(13)
+				if in.Changed() {
+					a.localLyricsDirty = true
+				}
+				if a.localLyricsDirty && (in.Submitted() || !in.Focused()) {
+					a.localLyricsDirty = false
+					_ = s.save()
+					a.localLyricsTried = nil
+					a.maybeAutoRecognizeLocalLyrics()
+				}
+			})
+		}
+	})
+
 	add("experiments", T("Experiments"), iconFlask, func(row settingsRow, block settingsBlock) {
 		row(T("Smoke on the Progress Bar"), T("The progress bar turns into a light trailing smoke, moving with the music. Uses a little more power."), func() {
 			if ui.Switch(c.Key("smoke"), &s.Smoke).Label(T("Smoke on the Progress Bar")).Changed() {

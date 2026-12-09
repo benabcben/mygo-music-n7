@@ -228,7 +228,7 @@ func (a *app) npRadius(c *ui.Context, r, size float32) float32 {
 }
 
 // npFromRadius is the corner radius of the player bar's cover.
-const npFromRadius = 8
+const npFromRadius = 10
 
 // npRise fades e in and lifts it into place as Now Playing opens, once the
 // cover is on its way: the nth of the things that do, one after another,
@@ -334,7 +334,13 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *music.Track, art *artwork, accen
 		// showing only while the pointer is in the window, as the pane tabs do.
 		a.npRise(ui.Row(c).Height(topBar(c)).Justify(ui.Center).AlignItems(ui.Center).DragWindow(), 0).Children(func() {
 			reveal(ui.Box(c.Key("close-reveal")), pointerIn).Children(func() {
-				if iconButton(c.Key("close"), iconDown, 22, white.Alpha(0.7), T("Close")).Clicked() {
+				b := iconButton(c.Key("close"), iconDown, 20, white.Alpha(0.85), T("Close")).Size(40, 40).Border(0.5, white.Alpha(0.16))
+				cbg := white.Alpha(0.10)
+				if b.Hovered() {
+					cbg = white.Alpha(0.20)
+				}
+				b.Background(b.AnimateColor("cbg", cbg, ui.Animation{Duration: 120 * time.Millisecond}))
+				if b.Clicked() {
 					a.nowPlaying = false
 				}
 			})
@@ -399,8 +405,12 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *music.Track, art *artwork, accen
 						if r := pl.Radio(); r != "" {
 							a.radioChip(c, r)
 						}
-						ui.Text(c, tr.Name).FontSize(22).FontWeight(700).LetterSpacing(-0.3).SingleLine()
-						a.artistLinks(c, tr, white.Alpha(0.6), white, true).FontSize(15).SingleLine()
+						titleSize := float32(26)
+						if compact {
+							titleSize = 21
+						}
+						ui.Text(c, tr.Name).FontSize(titleSize).FontWeight(800).LetterSpacing(-0.5).SingleLine()
+						a.artistLinks(c, tr, white.Alpha(0.68), white, true).FontSize(15.5).SingleLine()
 					})
 					a.likeButton(c.Key("like"), tr, 22, white.Alpha(0.7))
 					a.songMenu(c.Key("more"), tr, 22, white.Alpha(0.7)).Margin(0, -8, 0, 0)
@@ -471,7 +481,7 @@ func npSideX(w float32) float32 {
 
 // npTabsHeight is how tall the row of Now Playing's tabs is, for what is
 // under it to start below it.
-const npTabsHeight = 28
+const npTabsHeight = 36
 
 // npCoverTop is how far under the strip along the top Now Playing's cover
 // starts, at the least, and the pane beside it: clear of the tabs over
@@ -483,7 +493,8 @@ const npCoverTop = npTabsHeight + 22
 // with the cover's left. They start from the left, so that only the last,
 // the comments, moves as its count changes.
 func npTabsRow(c *ui.Context, w float32) ui.Element {
-	return ui.Row(c.Key("tabs")).Absolute().Top(topBar(c)).Left(npSideX(w)).Height(npTabsHeight).Gap(6).AlignItems(ui.Center)
+	return ui.Row(c.Key("tabs")).Absolute().Top(topBar(c)).Left(npSideX(w)).Height(npTabsHeight).Padding(3).Gap(2).
+		Radius(999).AlignItems(ui.Center).Background(white.Alpha(0.08)).Border(0.5, white.Alpha(0.14))
 }
 
 // reveal fades e in while the pointer is in the window, and out when it
@@ -593,7 +604,8 @@ func qualityBadge(c *ui.Context, st *music.Stream) {
 // it is, and the controls.
 func (a *app) stageBar(c *ui.Context, tr *music.Track, art *artwork, accent ui.Color) {
 	pl := a.pl
-	ui.Column(c).Padding(0, 48, 28, 48).Gap(10).Children(func() {
+	ui.Column(c.Key("stage-dock")).Margin(0, 36, 20, 36).Padding(12, 24, 14, 24).Gap(10).
+		Radius(22).Background(ui.RGBA(10, 12, 18, 0.48)).Border(0.5, white.Alpha(0.14)).Shadow(0, 12, 32, -8, ui.RGBA(0, 0, 0, 0.5)).Children(func() {
 		a.npRise(a.scrubber(c.Key("stage-scrub"), &a.npScrub, white.Alpha(0.18), white.Alpha(0.9), 14, accent.Mix(white, 0.35)), 2)
 		ui.Row(c).Gap(14).AlignItems(ui.Center).Children(func() {
 			ui.Row(c).Grow(1).Basis(0).MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
@@ -622,17 +634,17 @@ func (a *app) stageBar(c *ui.Context, tr *music.Track, art *artwork, accent ui.C
 }
 
 func (a *app) paneTab(c *ui.Context, i int, label string) {
-	b := ui.ButtonBase(c.Key(i)).Padding(6, 14).Radius(999).FocusRing(false).Label(label)
-	bg, fg := ui.Transparent, white.Alpha(0.55)
+	b := ui.ButtonBase(c.Key(i)).Height(npTabsHeight-6).Padding(0, 14).AlignItems(ui.Center).Radius(999).FocusRing(false).Label(label)
+	bg, fg, weight := ui.Transparent, white.Alpha(0.68), 600
 	if a.npPane == i {
-		bg, fg = white.Alpha(0.14), white
+		bg, fg, weight = white.Alpha(0.22), white, 700
 	} else if b.Hovered() {
-		bg = white.Alpha(0.06)
+		bg = white.Alpha(0.08)
 	}
 	b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond}))
 	b.Children(func() {
 		if i != paneComments {
-			ui.Text(c, label).FontSize(13).FontWeight(600).TextColor(fg)
+			ui.Text(c, label).FontSize(13).FontWeight(weight).TextColor(fg)
 			return
 		}
 		// The count rolls as it changes, from one song's to the next.
@@ -640,7 +652,7 @@ func (a *app) paneTab(c *ui.Context, i int, label string) {
 		if n > 0 {
 			text = " " + count(n)
 		}
-		ui.Text(c, label).FontSize(13).FontWeight(600).TextColor(fg)
+		ui.Text(c, label).FontSize(13).FontWeight(weight).TextColor(fg)
 		rollCount(c, &a.tabCount, n, text, fg)
 	})
 	if b.Clicked() {
@@ -659,7 +671,11 @@ func (a *app) lyricsPane(c *ui.Context, tr *music.Track, h float32) {
 		dim, _ := a.quietShown(c, col, tr, lines, loaded)
 		quietUnder(col, dim)
 		col.Children(func() {
-			if !loaded {
+			if !loaded || a.recognizingLocalLyrics(tr) {
+				if a.recognizingLocalLyrics(tr) {
+					ui.Text(c, T("Recognizing lyrics for this local song…")).FontSize(22).FontWeight(700).TextColor(white.Alpha(0.55))
+					return
+				}
 				lyricsSkeleton(c, npShimmer(c))
 				return
 			}
@@ -883,7 +899,7 @@ func (a *app) queuePane(c *ui.Context) {
 			ContextMenu(a.songItems(tr, ""))
 		switch {
 		case playing:
-			row.Background(white.Alpha(0.12))
+			row.Background(white.Alpha(0.14)).Border(0.5, white.Alpha(0.18))
 		case row.Hovered():
 			row.Background(white.Alpha(0.08))
 		}
@@ -896,6 +912,9 @@ func (a *app) queuePane(c *ui.Context) {
 				ui.Text(c, tr.Name).FontSize(14).FontWeight(600).SingleLine()
 				a.artistLinks(c, tr, white.Alpha(0.55), white).FontSize(12.5).SingleLine()
 			})
+			if playing {
+				a.nowPlayingBars(c)
+			}
 			ui.Text(c, clock(tr.Length())).FontSize(12).FontFeatures("tnum").TextColor(white.Alpha(0.4))
 		})
 		if row.Clicked() && !tr.Unavailable && !playing {

@@ -266,3 +266,54 @@ func IsCredit(text string) bool {
 	}
 	return false
 }
+
+var placeholderLyrics = map[string]bool{
+	"暂无歌词":                true,
+	"暂无":                  true,
+	"无歌词":                 true,
+	"没有歌词":                true,
+	"该歌曲暂无歌词":             true,
+	"当前歌曲暂无歌词":            true,
+	"未找到歌词":               true,
+	"此歌曲暂无歌词":             true,
+	"歌词暂未收录":              true,
+	"暂无相关歌词":              true,
+	"敬请期待":                true,
+	"no lyrics":           true,
+	"no lyrics available": true,
+	"lyrics not available": true,
+	"no lyric":            true,
+}
+
+func isPlaceholderLine(text string) bool {
+	s := strings.TrimSpace(text)
+	s = strings.TrimFunc(s, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r)
+	})
+	if s == "" {
+		return true
+	}
+	return placeholderLyrics[strings.ToLower(s)]
+}
+
+// IsPlaceholder reports whether lines contain no real lyrics (empty or only
+// 1-2 placeholder lines such as "暂无歌词").
+func IsPlaceholder(lines []Line) bool {
+	if len(lines) == 0 {
+		return true
+	}
+	if len(lines) > 2 {
+		return false
+	}
+	for _, l := range lines {
+		if !isPlaceholderLine(l.Text) {
+			return false
+		}
+	}
+	return true
+}
+
+// IsPlaceholderLRC reports whether raw LRC text parses to empty or placeholder lyrics.
+func IsPlaceholderLRC(lrc string) bool {
+	return IsPlaceholder(Build(lrc, ""))
+}

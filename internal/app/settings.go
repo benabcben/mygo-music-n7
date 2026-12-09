@@ -90,7 +90,25 @@ type settings struct {
 	// SearchHistory keeps submitted keywords, most recent first.
 	SearchHistory []string `json:"searchHistory,omitempty"`
 
+	// Car edition online update, legal disclaimer, and local AI lyrics preferences.
+	DisclaimerAccepted  int       `json:"disclaimerAccepted,omitempty"`
+	CarAutoCheckUpdates *bool     `json:"carAutoCheckUpdates,omitempty"`
+	CarUpdateChecked    time.Time `json:"carUpdateChecked,omitzero"`
+	LocalAutoLyrics     *bool     `json:"localAutoLyrics,omitempty"`
+	LocalLyricsProvider string    `json:"localLyricsProvider,omitempty"`
+	LocalLyricsAPIKey   string    `json:"localLyricsAPIKey,omitempty"`
+	LocalLyricsBaseURL  string    `json:"localLyricsBaseURL,omitempty"`
+	LocalLyricsModel    string    `json:"localLyricsModel,omitempty"`
+
 	path string // where they were loaded from, and are saved to
+}
+
+func (s *settings) autoCheckCarUpdates() bool {
+	return s.CarAutoCheckUpdates == nil || *s.CarAutoCheckUpdates
+}
+
+func (s *settings) localAutoLyricsEnabled() bool {
+	return s.LocalAutoLyrics == nil || *s.LocalAutoLyrics
 }
 
 func defaultSettings() settings {

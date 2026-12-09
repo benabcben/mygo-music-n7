@@ -223,18 +223,21 @@ func (a *app) browseRows(c *ui.Context, page *music.Browse, pageID string, heade
 
 // browseTitle is a section's title, with a way to all of it if there's more.
 func (a *app) browseTitle(c *ui.Context, sec *music.Section, first bool) {
+	p := a.pal
 	margin := float32(34)
 	if first {
 		margin = 0
 	}
 	ui.Row(c).Margin(margin, 12, 14, 12).AlignItems(ui.Baseline).Children(func() {
-		ui.Text(c, sec.Title).FontSize(19).FontWeight(700).LetterSpacing(-0.3).Grow(1).Shrink(1).MinWidth(0)
+		ui.Text(c, sec.Title).FontSize(21).FontWeight(700).LetterSpacing(-0.4).Grow(1).Shrink(1).MinWidth(0)
 		if sec.MorePage != "" {
-			more := ui.ButtonBase(c.Key("more")).Padding(2, 8).Radius(6).FocusRing(false).Label(T("See All"))
+			more := ui.ButtonBase(c.Key("more")).Padding(5, 13).Radius(999).Border(0.5, p.rim).FocusRing(false).Label(T("See All"))
+			bg, fg := p.surface, p.muted
 			if more.Hovered() {
-				more.Background(a.pal.hover)
+				bg, fg = p.surfaceHi, p.text
 			}
-			more.Children(func() { ui.Text(c, T("See All")).FontSize(13).TextColor(a.pal.muted) })
+			more.Background(bg)
+			more.Children(func() { ui.Text(c, T("See All")).FontSize(12.5).FontWeight(600).TextColor(fg) })
 			if more.Clicked() {
 				a.open(route{page: pageBrowse, id: sec.MorePage})
 			}

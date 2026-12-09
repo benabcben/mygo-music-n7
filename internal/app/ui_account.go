@@ -268,52 +268,56 @@ func (a *app) accountRow(c *ui.Context) {
 	// As tall as what takes its place, and no way to sign in to whoever may be.
 	if lib.account == nil && lib.accountUnknown() {
 		s := a.pageShimmer(c)
-		ui.Row(c.Key("account-unknown")).Height(40).PaddingX(8).Gap(10).AlignItems(ui.Center).Children(func() {
-			s.bone(c, 13).Size(26, 26)
+		ui.Row(c.Key("account-unknown")).Height(44).PaddingX(10).Gap(10).AlignItems(ui.Center).Children(func() {
+			s.bone(c, 14).Size(28, 28)
 			s.text(c, 13, 1.3).Width(96)
 		})
 		return
 	}
-	b := ui.ButtonBase(c.Key("account")).Height(40).PaddingX(8).Gap(10).Radius(10).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false)
-	if b.Hovered() || a.accountOpen && lib.account != nil {
-		b.Background(p.hover)
-	}
-	if lib.account == nil {
-		a.accountOpen = false
-		if lib.can("signIn") {
-			label := Tf("Sign in to %s", lib.name())
-			b.Label(label).Children(func() {
-				ui.Box(c).Size(26, 26).Radius(13).Background(p.press).Center().Children(func() {
-					ui.Icon(c, iconUser).Size(14, 14).TextColor(p.muted)
+	bg := p.surface
+	if b := ui.ButtonBase(c.Key("account")).Height(44).PaddingX(10).Gap(10).Radius(12).
+		AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Border(0.5, p.rim); true {
+		if b.Hovered() || a.accountOpen && lib.account != nil {
+			bg = p.surfaceHi
+		}
+		b.Background(bg)
+		if lib.account == nil {
+			a.accountOpen = false
+			if lib.can("signIn") {
+				label := Tf("Sign in to %s", lib.name())
+				b.Label(label).Children(func() {
+					ui.Box(c).Size(28, 28).Radius(14).Background(p.press).Center().Children(func() {
+						ui.Icon(c, iconUser).Size(14, 14).TextColor(p.muted)
+					})
+					ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(p.text).SingleLine().Shrink(1).MinWidth(0)
 				})
-				ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(p.muted).SingleLine().Shrink(1).MinWidth(0)
+				if b.Clicked() {
+					a.promptSignIn(lib)
+				}
+				return
+			}
+			b.Label(T("Settings")).Children(func() {
+				ui.Box(c).Size(28, 28).Center().Children(func() {
+					ui.Icon(c, iconSettings).Size(15, 15).TextColor(p.muted)
+				})
+				ui.Text(c, T("Settings")).FontSize(13).FontWeight(500).TextColor(p.muted)
 			})
 			if b.Clicked() {
-				a.promptSignIn(lib)
+				a.openSettings()
 			}
 			return
 		}
-		b.Label(T("Settings")).Children(func() {
-			ui.Box(c).Size(26, 26).Center().Children(func() {
-				ui.Icon(c, iconSettings).Size(15, 15).TextColor(p.muted)
-			})
-			ui.Text(c, T("Settings")).FontSize(13).FontWeight(500).TextColor(p.muted)
+		acc := lib.account
+		b.Label(acc.Name).Expanded(a.accountOpen).Children(func() {
+			a.avatar(c, acc.ImageURL, 28, p.press)
+			ui.Text(c, acc.Name).FontSize(13).FontWeight(600).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			ui.Icon(c, iconUpDown).Size(13, 13).TextColor(p.faint)
 		})
 		if b.Clicked() {
-			a.openSettings()
+			a.accountOpen = !a.accountOpen
 		}
-		return
+		a.accountMenu(c, b)
 	}
-	acc := lib.account
-	b.Label(acc.Name).Expanded(a.accountOpen).Children(func() {
-		a.avatar(c, acc.ImageURL, 26, p.press)
-		ui.Text(c, acc.Name).FontSize(13).FontWeight(600).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-		ui.Icon(c, iconUpDown).Size(13, 13).TextColor(p.faint)
-	})
-	if b.Clicked() {
-		a.accountOpen = !a.accountOpen
-	}
-	a.accountMenu(c, b)
 }
 
 // accountMenu drops up from the account row, as wide as it, in the colors

@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
+	"mygo-music/internal/local"
 	"mygo-music/internal/music"
 )
 
@@ -15,11 +16,15 @@ var copyText = func(text string) error { return mygo.Clipboard.Write(transfer.Te
 
 // songMenu is three dots that open the menu of tr.
 func (a *app) songMenu(c *ui.Context, tr *music.Track, size float32, color ui.Color) ui.Element {
+	return a.songMenuIn(c, tr, "", size, color)
+}
+
+func (a *app) songMenuIn(c *ui.Context, tr *music.Track, pid string, size float32, color ui.Color) ui.Element {
 	b := iconButton(c, iconMore, size, color, T("More"))
 	if runtime.GOOS == "android" {
-		a.carSongMenu(b, tr)
+		b.PopoverMenuButton(a.songItems(tr, pid))
 	} else {
-		b.Menu(a.songItems(tr, ""))
+		b.Menu(a.songItems(tr, pid))
 	}
 	return b
 }
@@ -72,6 +77,18 @@ func (a *app) songItems(tr *music.Track, pid string) func(m *ui.Menu) {
 		}
 		if tr.Album.ID != "" && lib.can("album") && m.Item(Tf("Go to Album: %s", tr.Album.Name)).Chosen() {
 			a.openPage(route{page: pageAlbum, src: lib.id, id: tr.Album.ID})
+		}
+		if tr.Source == local.ID && a.local != nil {
+			m.Separator()
+			if m.Item(T("Recognize Lyrics")).Chosen() {
+				a.recognizeLocalLyrics(*tr, true)
+			}
+			if m.Item(T("Remove from List")).Chosen() {
+				a.hideLocalTrack(*tr)
+			}
+			if m.Item(T("Delete File Permanently…")).Chosen() {
+				a.confirmDeleteLocalTrack(*tr)
+			}
 		}
 		a.playlistItems(m, tr, pid)
 	}

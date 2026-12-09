@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"time"
 
@@ -23,16 +24,17 @@ func (a *app) columns(c *ui.Context, min float32) int {
 }
 
 func (a *app) heading(c *ui.Context, title, sub string) {
-	ui.Column(c).Gap(4).Margin(0, 0, 18, 0).Children(func() {
+	p := a.pal
+	ui.Column(c).Gap(6).Margin(0, 0, 20, 0).Children(func() {
 		if sub != "" {
-			ui.Text(c, sub).FontSize(12).FontWeight(600).TextColor(a.pal.muted).LetterSpacing(0.4)
+			ui.Text(c, sub).FontSize(12.5).FontWeight(600).TextColor(p.accent.Mix(p.muted, 0.45)).LetterSpacing(0.8)
 		}
-		ui.Text(c, title).FontSize(30).FontWeight(700).LetterSpacing(-0.6)
+		ui.Text(c, title).FontSize(34).FontWeight(800).LetterSpacing(-0.8)
 	})
 }
 
 func (a *app) section(c *ui.Context, title string) ui.Element {
-	return ui.Text(c, title).FontSize(19).FontWeight(700).LetterSpacing(-0.3).Margin(34, 0, 14, 0)
+	return ui.Text(c, title).FontSize(21).FontWeight(700).LetterSpacing(-0.4).Margin(34, 0, 14, 0)
 }
 
 // homeHello is the heading of Home: a greeting, to whoever is signed in, and
@@ -201,17 +203,17 @@ func (a *app) coverCardWith(c *ui.Context, name, cover string, icon *ui.SVG, sub
 	card := ui.ButtonBase(c).Column().Gap(10).AlignItems(ui.Stretch).Justify(ui.Start).FocusRing(false).Label(name)
 	hovered := card.Hovered()
 	card.Children(func() {
-		art := ui.Box(c).AspectRatio(1).Radius(10)
+		art := ui.Box(c).AspectRatio(1).Radius(14).Border(0.5, p.rim)
 		lift := ui.Pose{}
 		if hovered {
-			lift = ui.Pose{Y: -3}
-			art.Shadow(0, 12, 28, -6, p.cardShade)
+			lift = ui.Pose{Y: -4}
+			art.Shadow(0, 16, 34, -8, p.cardShade)
 		} else {
-			art.Shadow(0, 2, 8, -2, p.cardShade)
+			art.Shadow(0, 10, 26, -8, p.cardShade)
 		}
 		art.AnimatePose(lift, ui.Snappy)
 		art.Children(func() {
-			a.coverFill(c, cover, 400, 10)
+			a.coverFill(c, cover, 400, 14)
 			if cover == "" {
 				ui.Row(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, icon).Size(40, 40).TextColor(p.faint)
@@ -221,9 +223,9 @@ func (a *app) coverCardWith(c *ui.Context, name, cover string, icon *ui.SVG, sub
 				a.coverPlayButton(c, hovered, play)
 			}
 		})
-		ui.Text(c, name).FontSize(13).FontWeight(500).MaxLines(2).LineHeight(1.35)
+		ui.Text(c, name).FontSize(14).FontWeight(600).MaxLines(2).LineHeight(1.32)
 		if sub != "" {
-			ui.Text(c, sub).FontSize(12).TextColor(p.muted).SingleLine().Margin(-6, 0, 0, 0)
+			ui.Text(c, sub).FontSize(12).TextColor(p.muted).SingleLine().Margin(-4, 0, 0, 0)
 		}
 	})
 	return card.Clicked()
@@ -245,9 +247,16 @@ func (a *app) coverFill(c *ui.Context, url string, px int, radius float32) {
 // coverPlayButton plays a playlist or a show from its card, without
 // opening it.
 func (a *app) coverPlayButton(c *ui.Context, shown bool, play func()) {
+	bg := a.pal.accent
 	b := ui.ButtonBase(c.Key("play")).Absolute().Bottom(10).Right(10).Size(38, 38).Radius(999).Center().
-		Background(a.pal.accent).TextColor(ui.RGB(255, 255, 255)).Label(T("Play")).FocusRing(false).
-		Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.3))
+		TextColor(ui.RGB(255, 255, 255)).Label(T("Play")).FocusRing(false).
+		Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.35))
+	if runtime.GOOS == "android" {
+		shown = true
+		bg = ui.RGBA(14, 15, 22, 0.74)
+		b.Border(0.5, ui.RGBA(255, 255, 255, 0.24))
+	}
+	b.Background(bg)
 	pose := ui.Pose{Fade: 1, Scale: 0.8, Y: 6}
 	if shown || b.Hovered() {
 		pose = ui.Pose{Scale: 1}
@@ -280,12 +289,12 @@ func (a *app) playlistPage(c *ui.Context) {
 func (a *app) playlistHeader(c *ui.Context, pl *music.Playlist) {
 	p := a.pal
 	ui.Row(c).Gap(28).AlignItems(ui.End).Padding(0, 0, 26, 0).Children(func() {
-		ui.Box(c).Size(212, 212).Radius(14).Shadow(0, 18, 40, -10, p.cardShade).Children(func() {
-			a.coverFill(c, pl.ImageURL, 600, 14)
+		ui.Box(c).Size(212, 212).Radius(16).Border(0.5, p.rim).Shadow(0, 22, 48, -12, p.cardShade).Children(func() {
+			a.coverFill(c, pl.ImageURL, 600, 16)
 		})
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
-			ui.Text(c, T("Playlist")).FontSize(12).FontWeight(600).TextColor(p.accent)
-			ui.Text(c, pl.Name).FontSize(30).FontWeight(800).LetterSpacing(-0.6).MaxLines(2).LineHeight(1.2)
+			kickerBadge(c, T("Playlist"), p)
+			ui.Text(c, pl.Name).FontSize(32).FontWeight(800).LetterSpacing(-0.7).MaxLines(2).LineHeight(1.18)
 			var meta []string
 			if pl.Owner != "" {
 				meta = append(meta, pl.Owner)
@@ -302,7 +311,7 @@ func (a *app) playlistHeader(c *ui.Context, pl *music.Playlist) {
 					if a.isSaved(pl) {
 						icon, label = iconCheck, T("Saved")
 					}
-					if pillButton(c.Key("save"), icon, label, p.hover.Over(p.bg), p.text).Clicked() {
+					if pillButton(c.Key("save"), icon, label, p.surface, p.text).Border(0.5, p.rim).Clicked() {
 						a.toggleSaved(*pl)
 					}
 				}
@@ -325,7 +334,7 @@ func (a *app) playButtons(c *ui.Context, tracks []music.Track) {
 		}
 		a.pl.PlayQueue(tracks, firstPlayable(tracks))
 	}
-	if pillButton(c.Key("shuffle"), iconShuffle, T("Shuffle"), p.hover.Over(p.bg), p.text).Clicked() {
+	if pillButton(c.Key("shuffle"), iconShuffle, T("Shuffle"), p.surface, p.text).Border(0.5, p.rim).Clicked() {
 		a.pl.PlayShuffled(tracks)
 	}
 }
@@ -336,12 +345,12 @@ func (a *app) likedPage(c *ui.Context) {
 	header := func(c *ui.Context) {
 		p := a.pal
 		ui.Row(c).Gap(28).AlignItems(ui.End).Padding(0, 0, 26, 0).Children(func() {
-			ui.Box(c).Size(212, 212).Radius(14).Center().Shadow(0, 18, 40, -10, p.cardShade).TextColor(white).
+			ui.Box(c).Size(212, 212).Radius(16).Center().Border(0.5, p.rim).Shadow(0, 22, 48, -12, p.cardShade).TextColor(white).
 				LinearGradient(ui.LinearGradient{Angle: 135, Oklab: true, From: ui.Oklch(0.72, 0.17, 10), To: ui.Oklch(0.58, 0.22, 350)}).
 				Children(func() { ui.Icon(c, iconHeartFill).Size(84, 84) })
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
-				ui.Text(c, T("Playlist")).FontSize(12).FontWeight(600).TextColor(p.accent)
-				ui.Text(c, a.builtinTitle("liked")).FontSize(30).FontWeight(800).LetterSpacing(-0.6)
+				kickerBadge(c, T("Playlist"), p)
+				ui.Text(c, a.builtinTitle("liked")).FontSize(32).FontWeight(800).LetterSpacing(-0.7)
 				if lib.likedPaged.loaded {
 					ui.Text(c, i18n.Songs(len(lib.likedList))).FontSize(13).TextColor(p.muted)
 				}
@@ -481,13 +490,18 @@ func (a *app) trackRow(c *ui.Context, tracks []music.Track, i int, covers bool, 
 	// An album's page has no column of the album its songs are on.
 	wide := w-sideWidth(w) > 820 && a.route.page != pageAlbum
 	playing := sameTrack(a.pl.Current(), tr)
-	row := ui.ButtonBase(c.Key(tr.ID)).Height(54).PaddingX(12).Gap(14).Radius(10).AlignItems(ui.Center).FocusRing(false).Label(tr.Name).
+	h := float32(58)
+	if runtime.GOOS == "android" {
+		h = 62
+	}
+	row := ui.ButtonBase(c.Key(tr.ID)).Height(h).PaddingX(14).Gap(14).Radius(12).AlignItems(ui.Center).FocusRing(false).Label(tr.Name).
 		ContextMenu(a.songItems(tr, pid))
 	hovered := row.Hovered()
 	bg := ui.Transparent
 	switch {
 	case playing:
-		bg = p.accent.Alpha(0.09)
+		bg = p.accent.Alpha(0.12)
+		row.Border(0.5, p.accent.Alpha(0.28))
 	case hovered:
 		bg = p.hover
 	}
@@ -508,14 +522,14 @@ func (a *app) trackRow(c *ui.Context, tracks []music.Track, i int, covers bool, 
 			}
 		})
 		if covers {
-			a.cover(c, tr.Album.ImageURL, 96, 38, 6)
+			a.cover(c, tr.Album.ImageURL, 96, 42, 8)
 		}
 		ui.Column(c).Grow(3).Basis(0).MinWidth(0).Gap(3).Children(func() {
 			name := p.text
 			if playing {
 				name = p.accent
 			}
-			ui.Text(c, tr.Name).FontSize(14).FontWeight(500).TextColor(name).SingleLine()
+			ui.Text(c, tr.Name).FontSize(14.5).FontWeight(600).TextColor(name).SingleLine()
 			a.artistLinks(c, tr, p.muted, p.text).FontSize(12.5).SingleLine().Shrink(1).MinWidth(0)
 		})
 		if wide {
@@ -528,13 +542,20 @@ func (a *app) trackRow(c *ui.Context, tracks []music.Track, i int, covers bool, 
 				}
 			})
 		}
-		// A liked song's heart shows; the others' as the pointer is on them.
+		// A liked song's heart shows; on Android touchscreens also keep a subtle heart ready to tap.
 		ui.Box(c).Size(32, 32).Center().Children(func() {
-			if a.isLiked(tr) || hovered {
-				a.likeButton(c.Key("like"), tr, 15, p.muted)
+			liked := a.isLiked(tr)
+			if liked || hovered || runtime.GOOS == "android" {
+				hb := a.likeButton(c.Key("like"), tr, 15, p.muted)
+				if !liked && !hovered && runtime.GOOS == "android" {
+					hb.Opacity(0.5)
+				}
 			}
 		})
-		ui.Text(c, clock(tr.Length())).FontSize(12.5).FontFeatures("tnum").TextColor(p.faint).Width(44).TextAlign(ui.End)
+		ui.Text(c, clock(tr.Length())).FontSize(12.5).FontFeatures("tnum").TextColor(p.muted).Width(44).TextAlign(ui.End)
+		if tr.Source == local.ID || runtime.GOOS == "android" {
+			a.songMenuIn(c.Key("more"), tr, pid, 15, p.muted).Shrink(0)
+		}
 	})
 	if row.Clicked() && !tr.Unavailable {
 		a.pl.PlayTrack(tracks, i)

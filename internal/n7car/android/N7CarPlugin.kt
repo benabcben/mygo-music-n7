@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.pm.PackageInstaller
 import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -15,6 +16,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.net.ConnectivityManager
+import android.net.Uri
 import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
@@ -22,6 +24,7 @@ import android.os.IInterface
 import android.os.Looper
 import android.os.Build
 import android.os.Parcel
+import android.provider.Settings
 import android.util.Base64
 import android.view.KeyEvent
 import android.view.ViewGroup
@@ -32,6 +35,8 @@ import android.webkit.WebViewClient
 import android.widget.LinearLayout
 import android.widget.Button
 import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
 
 class N7CarPlugin : MyGoPlugin {
     companion object {
@@ -258,6 +263,7 @@ class N7CarPlugin : MyGoPlugin {
             }
             "signin" -> signIn(args, reply)
             "proxy" -> systemProxy(reply)
+            "installApk" -> installApk(args, reply)
             else -> reply.failure(PluginFailure("UnknownMethod", method))
         }
     }
@@ -338,6 +344,63 @@ class N7CarPlugin : MyGoPlugin {
         }
         web.loadUrl(url)
         handler.postDelayed(poll, 500)
+    }
+
+    private fun installApk(args: JSONObject, reply: PluginReply) {
+        val path = args.optString("path").trim()
+        val file = File(path)
+        if (path.isEmpty() || !file.isFile || file.length() <= 0L) {
+            reply.failure(PluginFailure("InvalidAPK", "APK file not found"))
+            return
+        }
+        val ctx = PluginHost.context
+        val pm = ctx.packageManager
+        if (Build.VERSION.SDK_INT >= 26 && !pm.canRequestPackageInstalls()) {
+            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(intent)
+            reply.success(mapOf("needsPermission" to true))
+            return
+        }
+        val pi = pm.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        val sessionId = pi.createSession(params)
+        val session = pi.openSession(sessionId)
+        try {
+            session.openWrite("update.apk", 0, file.length()).use { out ->
+                FileInputStream(file).use { input ->
+                    input.copyTo(out)
+                }
+                session.fsync(out)
+            }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+            val statusIntent = Intent(ctx, N7InstallReceiver::class.java)
+            val piSender = PendingIntent.getBroadcast(ctx, sessionId, statusIntent, flags)
+            session.commit(piSender.intentSender)
+            reply.success(mapOf("started" to true))
+        } catch (t: Throwable) {
+            runCatching { session.abandon() }
+            reply.failure(PluginFailure("InstallFailed", t.message ?: "Failed to install APK"))
+        }
+    }
+}
+
+class N7InstallReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        when (status) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                @Suppress("DEPRECATION")
+                val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
+                confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { context.startActivity(confirm) }
+            }
+            PackageInstaller.STATUS_SUCCESS -> Unit
+            else -> {
+                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+                PluginHost.emit("n7car", "install", mapOf("status" to status, "message" to msg))
+            }
+        }
     }
 }
 

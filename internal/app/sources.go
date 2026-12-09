@@ -312,24 +312,12 @@ func (a *app) libraryChanged(lib *library) {
 			if pl := was.playlists[r.id]; pl != nil {
 				lib.playlists[r.id] = pl
 			}
-		case pageAlbum:
-			if d := was.albums[r.id]; d != nil && d.album != nil {
-				lib.albums[r.id] = d
-			}
-		case pageArtist:
-			if d := was.artists[r.id]; d != nil && d.page != nil {
-				lib.artists[r.id] = d
-			}
-		case pageSearch:
-			if d := was.searches[r]; d != nil {
-				lib.searches[r] = d
-			}
 		case pageLiked:
 			lib.likedList, lib.likedPaged = was.likedList, was.likedPaged
 		}
 	}
 	for page := range lib.browses {
-		if a.route.page != pageBrowse || a.route.id != page || a.route.src != lib.id {
+		if a.route.src != lib.id || ((a.route.page != pageBrowse && a.route.page != pageSection) || a.route.id != page) {
 			delete(lib.browses, page)
 		}
 	}
@@ -342,7 +330,7 @@ func (a *app) libraryChanged(lib *library) {
 
 // reload loads what the page of r shows anew.
 func (a *app) reload(r route) {
-	if r.page == pageBrowse {
+	if (r.page == pageBrowse || r.page == pageSection) && r.id != "" {
 		a.loadBrowse(a.libOf(r.src), r.id, true)
 		return
 	}

@@ -233,8 +233,8 @@ func (a *app) npCover(c *ui.Context, tr *music.Track, art *artwork, size float32
 			box.Children(func() { a.retroPlayer(c, style, tr, art, size, tint) })
 			return
 		}
-		radius := a.npRadius(c, 16, size)
-		box := ui.Box(c).Fill().Radius(radius).Shadow(0, 30, 60, -12, ui.RGBA(0, 0, 0, 0.55))
+		radius := a.npRadius(c, 20, size)
+		box := ui.Box(c).Fill().Radius(radius).Border(1, white.Alpha(0.14)).Shadow(0, 34, 72, -14, ui.RGBA(0, 0, 0, 0.65))
 		if math.Abs(float64(rx))+math.Abs(float64(ry)) > 0.05 {
 			// In depth only while tilted: flat, it draws as an image does.
 			box.RotateX(rx).RotateY(ry).Perspective(900)

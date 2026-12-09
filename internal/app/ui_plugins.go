@@ -385,6 +385,13 @@ func (a *app) localCard(c *ui.Context, lib *library, p palette) {
 		ui.Text(c, T("Local Files")).FontSize(14.5).FontWeight(600).SingleLine()
 		ui.Text(c, T("Built-in")+" · "+status).FontSize(12).TextColor(p.muted).SingleLine()
 	}, func() {
+		if enabled && a.local.HiddenCount() > 0 && ui.Button(c.Key("restore-hidden"), Tf("Restore Hidden (%d)", a.local.HiddenCount())).Clicked() {
+			if err := a.local.RestoreHidden(); err == nil {
+				if lib := a.libOf(local.ID); lib != nil {
+					a.libraryChanged(lib)
+				}
+			}
+		}
 		if enabled && len(folders) > 0 && ui.Button(c.Key("rescan"), T("Rescan")).Disabled(a.local.Scanning()).Clicked() {
 			a.local.Rescan()
 		}

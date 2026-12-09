@@ -57,8 +57,9 @@ func (s *Source) loadIndex(folders []string) []entry {
 	if err := json.Unmarshal(b, &index); err != nil || index.Version != indexVersion {
 		return nil
 	}
+	hidden := s.hiddenSet()
 	return slices.DeleteFunc(index.Tracks, func(e entry) bool {
-		return !slices.ContainsFunc(folders, func(f string) bool { return within(e.Path, f) })
+		return hidden[cleanPath(e.Path)] || !slices.ContainsFunc(folders, func(f string) bool { return within(e.Path, f) })
 	})
 }
 
@@ -127,7 +128,11 @@ func (s *Source) scan(ctx context.Context, gen int64, folders []string) {
 	var fresh []found
 	sidecarMoved := false
 	covers := map[string]bool{}
+	hidden := s.hiddenSet()
 	for _, f := range files {
+		if hidden[cleanPath(f.path)] {
+			continue
+		}
 		old := prev.byPath[f.path]
 		if old != nil {
 			current[f.path] = old.entry

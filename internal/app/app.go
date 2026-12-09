@@ -169,6 +169,12 @@ type app struct {
 	cacheUsed   int64 // the bytes the song cache takes, -1 until measured
 	updates     bool  // the update plugin is used (useUpdater)
 
+	carUpdate        carUpdateState
+	localDelete      localDeleteDialog
+	localLyricsBusy  map[string]bool
+	localLyricsTried map[string]bool
+	localLyricsDirty bool
+
 	restored     bool   // playback picked up where it was left
 	savedSession string // the session as last kept
 	sessionDue   bool   // a save of the session is due
@@ -401,6 +407,7 @@ func Run() error {
 		a.pl.Changed = func() {
 			a.keepSession()
 			a.syncCaptions()
+			a.maybeAutoRecognizeLocalLyrics()
 		}
 		a.volume = a.settings.Volume
 		a.pl.SetVolume(a.volume)
@@ -423,6 +430,16 @@ func Run() error {
 		})
 		a.setMenu()
 		a.boot()
+		if runtime.GOOS == "android" {
+			if a.settings.DisclaimerAccepted < disclaimerVersion {
+				a.carUpdate.disclaimerOpen = true
+				a.carUpdate.disclaimerRequired = true
+			} else if a.settings.autoCheckCarUpdates() && (a.settings.CarUpdateChecked.IsZero() || time.Since(a.settings.CarUpdateChecked) >= 24*time.Hour) {
+				time.AfterFunc(3*time.Second, func() {
+					a.post(func() { a.checkCarUpdates(false) })
+				})
+			}
+		}
 		// The notch player is macOS's, over its menu bar: elsewhere it would
 		// hang at the top of the screen as a black box.
 		if runtime.GOOS == "darwin" {

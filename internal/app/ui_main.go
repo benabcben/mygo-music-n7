@@ -75,10 +75,27 @@ func (a *app) view(c *ui.Context) {
 			if !c.Vibrancy() {
 				side.Background(p.sidebar)
 			}
+			side.Draw(func(painter *ui.Painter, r ui.Rect) {
+				painter.Fill(ui.Rect{X: r.X + r.W - 1, Y: r.Y, W: 1, H: r.H}, p.hairline, 0)
+			})
 			side.Children(func() { a.sidebar(c) })
 			// Keyed, so that a popover of the sidebar opening or closing
 			// keeps what the page and its bars hold, their edges' fades.
 			ui.Box(c.Key("main")).Grow(1).Background(p.bg).Children(func() {
+				if p.dark {
+					glow := ui.Oklch(0.45, 0.08, 255)
+					if a.pl.Current() != nil && a.npArt != nil && !a.npArt.failed {
+						glow = a.npArt.tint
+					}
+					ui.Box(c.Key("ambient-top")).Absolute().Top(0).Left(0).Right(0).Height(260).PassThrough().Draw(func(painter *ui.Painter, r ui.Rect) {
+						painter.FillGradient(r, ui.LinearGradient{
+							Angle: 180,
+							Oklab: true,
+							From:  glow.Alpha(0.14),
+							To:    ui.Transparent,
+						}, 0)
+					})
+				}
 				a.content(c)
 				// The bars float over the page, which scrolls under them:
 				// positioned, they paint over it.
@@ -92,6 +109,9 @@ func (a *app) view(c *ui.Context) {
 	a.installDialog(c, a.pal)
 	a.playlistNameDialog(c)
 	a.deletePlaylistDialog(c)
+	a.carUpdateDialog(c)
+	a.carDisclaimerDialog(c)
+	a.localDeleteDialog(c)
 	if a.toast != "" {
 		c.Toast(a.toast)
 		a.toast = ""
@@ -261,6 +281,7 @@ func (a *app) sidebar(c *ui.Context) {
 		})
 
 		// The plugins others made are the app's, whichever source is active.
+		ui.Box(c).Height(1).Margin(6, 4, 6, 4).Background(a.pal.hairline)
 		a.navItem(c, iconPlug, T("Plugins"), route{page: pagePlugins})
 		a.accountRow(c)
 	})
@@ -269,22 +290,39 @@ func (a *app) sidebar(c *ui.Context) {
 func (a *app) navItem(c *ui.Context, icon *ui.SVG, label string, r route) {
 	p := a.pal
 	selected := a.route.page == r.page && !a.nowPlaying && (r.page != pageBrowse || a.route.id == r.id)
-	b := ui.ButtonBase(c.Key(label)).Height(34).PaddingX(10).Gap(10).Radius(8).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false)
+	h := float32(38)
+	if runtime.GOOS == "android" {
+		h = 42
+	}
+	b := ui.ButtonBase(c.Key(label)).Height(h).PaddingX(12).Gap(11).Radius(10).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false)
 	bg := ui.Transparent
 	switch {
+	case selected && p.dark:
+		bg = p.accent.Alpha(0.15)
 	case selected:
-		bg = p.press
+		bg = p.accent.Alpha(0.11)
 	case b.Hovered():
 		bg = p.hover
 	}
 	b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond}))
-	color := p.text
 	if selected {
-		color = p.accent
+		accent := p.accent
+		b.Draw(func(painter *ui.Painter, r ui.Rect) {
+			painter.Fill(ui.Rect{X: r.X + 2, Y: r.Y + 9, W: 3, H: r.H - 18}, accent, 1.5)
+		})
+	}
+	iconColor := p.muted
+	textColor := p.text.Alpha(0.84)
+	weight := 500
+	switch {
+	case selected:
+		iconColor, textColor, weight = p.accent, p.text, 600
+	case b.Hovered():
+		iconColor, textColor = p.text, p.text
 	}
 	b.Children(func() {
-		ui.Icon(c, icon).Size(17, 17).TextColor(color)
-		ui.Text(c, label).FontSize(13.5).FontWeight(500).TextColor(p.text)
+		ui.Icon(c, icon).Size(17, 17).TextColor(iconColor)
+		ui.Text(c, label).FontSize(14).FontWeight(weight).TextColor(textColor)
 	})
 	if b.Clicked() {
 		a.open(r)
@@ -683,25 +721,37 @@ func (a *app) sourceSwitcher(c *ui.Context) {
 		return
 	}
 	p := a.pal
-	const height = 24
 	chosen := a.library.id
 	sel := ui.SelectBase(c.Key("source"), &chosen)
-	b := sel.Trigger.Height(height).PaddingX(7).Gap(4).Radius(7).AlignItems(ui.Center).
-		FocusRing(false).Label(T("Plugin"))
+	b := sel.Trigger.FocusRing(false).Label(T("Plugin")).AlignItems(ui.Center)
+	color := p.text
 	if left := c.TitleBar().Left; left > 0 {
-		b.Absolute().Top((topBar(c) - height) / 2).Left(left + 12).MaxWidth(currentSideWidth(c) - left - 22)
+		const height = 26
+		b.Height(height).PaddingX(8).Gap(6).Radius(8).
+			Absolute().Top((topBar(c) - height) / 2).Left(left + 12).MaxWidth(currentSideWidth(c) - left - 22)
+		color = p.muted
+		if b.Hovered() || sel.Open() {
+			b.Background(p.surface).Border(0.5, p.rim)
+			color = p.text
+		}
+		b.Children(func() {
+			ui.Box(c).Size(6, 6).Radius(3).Background(p.accent).Shrink(0)
+			ui.Text(c, a.name()).FontSize(12.5).FontWeight(600).TextColor(color).SingleLine().Shrink(1).MinWidth(0)
+			ui.Icon(c, iconUpDown).Size(11, 11).TextColor(p.faint)
+		})
 	} else {
-		b.AlignSelf(ui.Start).Margin(0, 0, 4, -7).MaxWidth(currentSideWidth(c) - 28)
+		bg := p.surface
+		if b.Hovered() || sel.Open() {
+			bg = p.surfaceHi
+		}
+		b.Height(34).PaddingX(10).Gap(8).Radius(10).Margin(0, 0, 8, 0).
+			Background(bg).Border(0.5, p.rim)
+		b.Children(func() {
+			ui.Box(c).Size(7, 7).Radius(4).Background(p.accent).Shrink(0)
+			ui.Text(c, a.name()).FontSize(13).FontWeight(600).TextColor(color).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			ui.Icon(c, iconUpDown).Size(12, 12).TextColor(p.faint).Shrink(0)
+		})
 	}
-	color := p.muted
-	if b.Hovered() || sel.Open() {
-		b.Background(p.hover)
-		color = p.text
-	}
-	b.Children(func() {
-		ui.Text(c, a.name()).FontSize(12.5).FontWeight(600).TextColor(color).SingleLine().Shrink(1).MinWidth(0)
-		ui.Icon(c, iconUpDown).Size(11, 11).TextColor(p.faint)
-	})
 	pop := popoverColors(p.dark)
 	sel.Popup(func(panel ui.Element) {
 		panel.Margin(6, 0, 0, 0).Padding(5).Gap(1).MinWidth(180).MaxWidth(currentSideWidth(c)+60).

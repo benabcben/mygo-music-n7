@@ -61,11 +61,11 @@ func (a *app) searchField(c *ui.Context) {
 	p := a.pal
 	// The input fills the field, under its icon, so a click anywhere on the
 	// field focuses it.
-	field := ui.Row(c).Height(32).Radius(9).AlignItems(ui.Stretch).Margin(0, 0, 14, 0)
+	field := ui.Row(c).Height(34).Radius(10).AlignItems(ui.Stretch).Margin(0, 0, 12, 0)
 	if c.Focused(a.searchBox) {
-		field.Background(p.bg).Shadow(0, 0, 0, 3, p.accent.Alpha(0.25)).Border(1, p.accent.Alpha(0.6))
+		field.Background(p.bg).Shadow(0, 0, 0, 3, p.accent.Alpha(0.28)).Border(1, p.accent.Alpha(0.75))
 	} else {
-		field.Background(p.hover).Border(1, p.hairline)
+		field.Background(p.surface).Border(0.5, p.rim)
 	}
 	field.Children(func() {
 		// With something to clear, it ends in a button that clears it, as
@@ -79,9 +79,9 @@ func (a *app) searchField(c *ui.Context) {
 		cb := ui.ComboboxBase(c.Key("search"), &a.query)
 		in := cb.Input.Bind(&a.searchBox).Grow(1).MinWidth(0).PaddingStart(31).PaddingEnd(end).
 			Placeholder(T("Search")).FontSize(13).Label(T("Search"))
-		ui.Icon(c, iconSearch).Size(14, 14).TextColor(p.muted).Absolute().Left(10).Top(8).IgnoreInput(true)
+		ui.Icon(c, iconSearch).Size(14, 14).TextColor(p.muted).Absolute().Left(10).Top(9).IgnoreInput(true)
 		if clearable {
-			x := ui.ButtonBase(c.Key("clear-search")).Size(22, 22).Center().Absolute().Right(4).Top(4).
+			x := ui.ButtonBase(c.Key("clear-search")).Size(22, 22).Center().Absolute().Right(4).Top(5).
 				KeepFocus().FocusRing(false).Label(T("Clear Search"))
 			fill := p.faint
 			if x.Hovered() {

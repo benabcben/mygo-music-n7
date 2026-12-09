@@ -444,6 +444,93 @@ func (p *Player) Jump(i int) {
 	}
 }
 
+// RemoveTrack removes every queue entry matching source and id, updating the
+// play order and advancing or stopping playback if it was the current track.
+func (p *Player) RemoveTrack(source, id string) {
+	if len(p.queue) == 0 {
+		return
+	}
+	remap := make([]int, len(p.queue))
+	newQueue := make([]music.Track, 0, len(p.queue))
+	removedAny := false
+	for i, t := range p.queue {
+		if t.Source == source && t.ID == id {
+			remap[i] = -1
+			removedAny = true
+			continue
+		}
+		remap[i] = len(newQueue)
+		newQueue = append(newQueue, t)
+	}
+	if !removedAny {
+		return
+	}
+
+	curRemoved := false
+	curOldQueueIdx := -1
+	if p.at >= 0 && p.at < len(p.order) {
+		curOldQueueIdx = p.order[p.at]
+		if curOldQueueIdx >= 0 && curOldQueueIdx < len(remap) && remap[curOldQueueIdx] < 0 {
+			curRemoved = true
+		}
+	} else if p.track != nil && p.track.Source == source && p.track.ID == id {
+		curRemoved = true
+	}
+
+	newOrder := make([]int, 0, len(p.order))
+	newAt := -1
+	nextAtAfterRemoval := -1
+	for k, oldIdx := range p.order {
+		if oldIdx < 0 || oldIdx >= len(remap) || remap[oldIdx] < 0 {
+			continue
+		}
+		mapped := remap[oldIdx]
+		if !curRemoved && oldIdx == curOldQueueIdx {
+			newAt = len(newOrder)
+		}
+		if curRemoved && k > p.at && nextAtAfterRemoval < 0 {
+			nextAtAfterRemoval = len(newOrder)
+		}
+		newOrder = append(newOrder, mapped)
+	}
+
+	p.queue = newQueue
+	p.order = newOrder
+
+	if !curRemoved {
+		if newAt >= 0 {
+			p.at = newAt
+		} else if len(p.order) == 0 {
+			p.at = -1
+		}
+		p.sync()
+		return
+	}
+
+	p.gen++
+	p.stop()
+	if len(p.order) == 0 {
+		p.track = nil
+		p.at = -1
+		p.loading = false
+		p.playing = false
+		p.err = ""
+		p.lyrics = nil
+		p.lyricsLoaded = false
+		p.sync()
+		return
+	}
+
+	if nextAtAfterRemoval < 0 {
+		nextAtAfterRemoval = 0
+	}
+	if p.playing {
+		p.load(nextAtAfterRemoval)
+		return
+	}
+	p.loadSkipping(nextAtAfterRemoval, 0, forward, false, 0)
+}
+
 // TogglePlay pauses, fading out, or plays, fading in.
 func (p *Player) TogglePlay() {
 	if p.remote != nil && p.remote.started {
@@ -772,11 +859,26 @@ func (p *Player) loadLyrics(gen int, src music.Source, t music.Track) {
 		}
 		p.post(func() {
 			if gen == p.gen {
-				p.lyrics = lines
+				if len(lines) > 0 || len(p.lyrics) == 0 {
+					p.lyrics = lines
+				}
 				p.lyricsLoaded = true
 			}
 		})
 	}()
+}
+
+// ApplyLyrics updates the loaded lyrics for t if t is still the current track.
+func (p *Player) ApplyLyrics(t music.Track, lines []lyrics.Line) {
+	if p.track == nil {
+		return
+	}
+	if p.track.ID != t.ID || p.track.Source != t.Source {
+		return
+	}
+	p.lyrics = lines
+	p.lyricsLoaded = true
+	p.sync()
 }
 
 // loadFailed says why the track at order[at] can't play, and skips it the way

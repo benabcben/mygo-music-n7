@@ -210,9 +210,9 @@ type popover struct {
 
 func popoverColors(dark bool) popover {
 	if dark {
-		return popover{fill: ui.Hex("#2b2b2e"), edge: ui.RGBA(255, 255, 255, 0.14), track: ui.RGBA(255, 255, 255, 0.16), knob: ui.Hex("#ececec")}
+		return popover{fill: ui.Hex("#1a1c24"), edge: ui.RGBA(255, 255, 255, 0.13), track: ui.RGBA(255, 255, 255, 0.16), knob: ui.Hex("#f5f7fb")}
 	}
-	return popover{fill: ui.Hex("#f6f6f6"), edge: ui.RGBA(0, 0, 0, 0.12), track: ui.RGBA(0, 0, 0, 0.12), knob: ui.Hex("#ffffff")}
+	return popover{fill: ui.Hex("#ffffff"), edge: ui.RGBA(15, 23, 42, 0.10), track: ui.RGBA(15, 23, 42, 0.12), knob: ui.Hex("#ffffff")}
 }
 
 // nativeVolumeSlider is a vertical slider as AppKit draws one: a thin
@@ -331,21 +331,25 @@ func (a *app) volumeSlider(c *ui.Context, color, track ui.Color, width float32) 
 // transport is the row of controls: shuffle, previous, play, next, repeat.
 func (a *app) transport(c *ui.Context, color, dim, on ui.Color, size float32) {
 	pl := a.pl
-	ui.Row(c).Gap(size * 0.5).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+	discBg, discFg := ui.Hex("#14161d"), ui.Hex("#ffffff")
+	if a.pal.dark || color == white {
+		discBg, discFg = ui.Hex("#f6f7fa"), ui.Hex("#101218")
+	}
+	ui.Row(c).Gap(size * 0.55).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 		shuffle := dim
 		if pl.Shuffle() {
 			shuffle = on
 		}
-		if iconButton(c.Key("shuffle"), iconShuffle, size*0.62, shuffle, T("Shuffle")).Clicked() {
+		if iconButton(c.Key("shuffle"), iconShuffle, size*0.64, shuffle, T("Shuffle")).Clicked() {
 			pl.ToggleShuffle()
 		}
-		if iconButton(c.Key("prev"), iconPrev, size*0.85, color, T("Previous")).Clicked() {
+		if iconButton(c.Key("prev"), iconPrev, size*0.86, color, T("Previous")).Clicked() {
 			pl.Prev()
 		}
-		if playButton(c.Key("play"), pl.Playing(), size*1.25, color).Clicked() {
+		if heroPlayButton(c.Key("play"), pl.Playing(), size*1.95, discBg, discFg).Clicked() {
 			pl.TogglePlay()
 		}
-		if iconButton(c.Key("next"), iconNext, size*0.85, color, T("Next")).Clicked() {
+		if iconButton(c.Key("next"), iconNext, size*0.86, color, T("Next")).Clicked() {
 			pl.Next()
 		}
 		repeat, ricon := dim, iconRepeat
@@ -355,7 +359,7 @@ func (a *app) transport(c *ui.Context, color, dim, on ui.Color, size float32) {
 		case player.RepeatOne:
 			repeat, ricon = on, iconRepeat1
 		}
-		if iconButton(c.Key("repeat"), ricon, size*0.62, repeat, T("Repeat")).Clicked() {
+		if iconButton(c.Key("repeat"), ricon, size*0.64, repeat, T("Repeat")).Clicked() {
 			pl.CycleRepeat()
 		}
 	})
@@ -377,16 +381,22 @@ func (a *app) playerBar(c *ui.Context) {
 		a.compactPlayerBar(c, tr)
 		return
 	}
+	dockBg := p.surface
+	if p.dark && tr != nil && a.npArt != nil && !a.npArt.failed {
+		dockBg = p.surface.MixOklab(a.npArt.tint, 0.08)
+	}
 	// The controls keep the middle, between sides that share what is left:
 	// narrower, the middle gives up to 140 DIPs, and what plays keeps room
 	// for its cover, some of its title and its heart.
-	const controls = 3*32 + 2*4 // lyrics, queue and the speaker
-	ui.Row(c).Absolute().Left(0).Right(0).Bottom(0).Height(playerBarHeight).PaddingX(20).Gap(20).AlignItems(ui.Center).Children(func() {
+	const controls = 3*32 + 2*6 // lyrics, queue and the speaker
+	dock := ui.Row(c.Key("player-dock")).Absolute().Left(14).Right(14).Bottom(8).Height(68).PaddingX(16).Gap(18).
+		Radius(18).AlignItems(ui.Center).Background(dockBg).Border(0.5, p.rim).Shadow(0, 10, 28, -6, p.cardShade)
+	dock.Children(func() {
 		// What plays.
 		ui.Row(c).Grow(1).Basis(0).MinWidth(150).Children(func() {
 			if tr == nil {
 				ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Size(48, 48).Radius(8).Background(p.hover).Center().Children(func() {
+					ui.Box(c).Size(48, 48).Radius(10).Background(p.hover).Border(0.5, p.rim).Center().Children(func() {
 						ui.Icon(c, iconNote).Size(18, 18).TextColor(p.faint)
 					})
 					ui.Text(c, T("Not Playing")).FontSize(13).TextColor(p.muted)
@@ -408,14 +418,14 @@ func (a *app) playerBar(c *ui.Context) {
 				mini.Children(func() {
 					a.cover(c, tr.Album.ImageURL, 120, 48, npFromRadius).Shadow(0, 2, 8, 0, p.cardShade)
 					if hovered {
-						ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(8).Center().
+						ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(npFromRadius).Center().
 							Background(ui.RGBA(0, 0, 0, 0.35)).TextColor(ui.RGB(255, 255, 255)).Children(func() {
 							ui.Icon(c, iconDown).Size(18, 18).Rotate(180)
 						})
 					}
 				})
 				ui.Column(c).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-					ui.Text(c, tr.Name).FontSize(13.5).FontWeight(600).SingleLine()
+					ui.Text(c, tr.Name).FontSize(14).FontWeight(600).SingleLine()
 					// What it is waiting on shows in place of the artists.
 					var sub string
 					color := p.muted
@@ -439,17 +449,17 @@ func (a *app) playerBar(c *ui.Context) {
 		})
 
 		// Controls over the progress.
-		ui.Column(c).Width(440).Shrink(1).MinWidth(300).Gap(0).AlignItems(ui.Stretch).Children(func() {
+		ui.Column(c).Width(450).Shrink(1).MinWidth(300).Gap(0).AlignItems(ui.Stretch).Children(func() {
 			a.transport(c, p.text, p.muted, p.accent, 18)
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Margin(-4, 0, 0, 0).Children(func() {
-				ui.Text(c, clock(pl.Position())).FontSize(10.5).FontFeatures("tnum").TextColor(p.faint).Width(34).TextAlign(ui.End)
+			ui.Row(c).Gap(10).AlignItems(ui.Center).Margin(2, 0, 0, 0).Children(func() {
+				ui.Text(c, clock(pl.Position())).FontSize(11).FontFeatures("tnum").TextColor(p.muted).Width(34).TextAlign(ui.End)
 				a.scrubber(c.Key("bar-scrub"), &a.barScrub, p.press, p.text.Alpha(0.75), 14, p.accent).Grow(1)
-				ui.Text(c, clock(pl.Duration())).FontSize(10.5).FontFeatures("tnum").TextColor(p.faint).Width(34)
+				ui.Text(c, clock(pl.Duration())).FontSize(11).FontFeatures("tnum").TextColor(p.muted).Width(34)
 			})
 		})
 
 		// Lyrics and volume.
-		ui.Row(c).Grow(1).Basis(0).MinWidth(controls).Justify(ui.End).AlignItems(ui.Center).Gap(4).Children(func() {
+		ui.Row(c).Grow(1).Basis(0).MinWidth(controls).Justify(ui.End).AlignItems(ui.Center).Gap(6).Children(func() {
 			lyr := p.muted
 			if a.nowPlaying {
 				lyr = p.accent
@@ -472,10 +482,18 @@ func (a *app) playerBar(c *ui.Context) {
 // compactPlayerBar keeps the essential controls usable in a split-screen pane.
 func (a *app) compactPlayerBar(c *ui.Context, tr *music.Track) {
 	p, pl := a.pal, a.pl
-	ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).Height(playerBarHeight).Padding(6, 10, 4, 10).Children(func() {
-		ui.Row(c).Grow(1).Gap(2).AlignItems(ui.Center).Children(func() {
-			info := ui.ButtonBase(c.Key("info")).Grow(1).Shrink(1).MinWidth(0).Label(T("Open Now Playing")).AlignItems(ui.Center)
+	discBg, discFg := ui.Hex("#14161d"), ui.Hex("#ffffff")
+	if p.dark {
+		discBg, discFg = ui.Hex("#f6f7fa"), ui.Hex("#101218")
+	}
+	ui.Column(c.Key("compact-dock")).Absolute().Left(8).Right(8).Bottom(6).Height(72).Padding(6, 12, 4, 12).
+		Radius(16).Background(p.surface).Border(0.5, p.rim).Shadow(0, 8, 22, -6, p.cardShade).Children(func() {
+		ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Children(func() {
+			info := ui.ButtonBase(c.Key("info")).Grow(1).Shrink(1).MinWidth(0).Gap(8).Label(T("Open Now Playing")).AlignItems(ui.Center)
 			info.Children(func() {
+				if tr != nil {
+					a.cover(c, tr.Album.ImageURL, 96, 34, 7).Shrink(0)
+				}
 				name := T("Not Playing")
 				if tr != nil {
 					name = tr.Name
@@ -488,7 +506,7 @@ func (a *app) compactPlayerBar(c *ui.Context, tr *music.Track) {
 			if iconButton(c.Key("prev"), iconPrev, 16, p.text, T("Previous")).Clicked() {
 				pl.Prev()
 			}
-			if playButton(c.Key("play"), pl.Playing(), 22, p.text).Clicked() {
+			if heroPlayButton(c.Key("play"), pl.Playing(), 32, discBg, discFg).Clicked() {
 				pl.TogglePlay()
 			}
 			if iconButton(c.Key("next"), iconNext, 16, p.text, T("Next")).Clicked() {
@@ -499,10 +517,10 @@ func (a *app) compactPlayerBar(c *ui.Context, tr *music.Track) {
 			}
 			a.volumeButton(c, p.text.Alpha(0.75))
 		})
-		ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, clock(pl.Position())).FontSize(10).TextColor(p.faint).Width(32)
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, clock(pl.Position())).FontSize(10).FontFeatures("tnum").TextColor(p.faint).Width(32)
 			a.scrubber(c.Key("bar-scrub"), &a.barScrub, p.press, p.text.Alpha(0.75), 14, p.accent).Grow(1)
-			ui.Text(c, clock(pl.Duration())).FontSize(10).TextColor(p.faint).Width(32)
+			ui.Text(c, clock(pl.Duration())).FontSize(10).FontFeatures("tnum").TextColor(p.faint).Width(32)
 		})
 	})
 }

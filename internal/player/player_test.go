@@ -325,3 +325,34 @@ func TestShuffleOrderHead(t *testing.T) {
 		t.Errorf("picked song is at %v", p.order)
 	}
 }
+
+func TestRemoveTrack(t *testing.T) {
+	p, ch, q := pickyQueue()
+	defer p.stop()
+
+	// Remove a non-current track: current keeps playing, queue shrinks.
+	p.PlayTrack(q, 0)
+	settle(t, ch, p)
+	p.RemoveTrack("s", "c")
+	if len(p.Queue()) != 2 || p.Current() == nil || p.Current().ID != "a" {
+		t.Fatalf("after removing non-current: queue=%v cur=%v", p.Queue(), p.Current())
+	}
+
+	// Remove current track while playing: advances to the next track.
+	p2, ch2, _ := pickyQueue()
+	defer p2.stop()
+	q2 := []music.Track{{ID: "a", Source: "s"}, {ID: "c", Source: "s"}}
+	p2.PlayTrack(q2, 0)
+	settle(t, ch2, p2)
+	p2.RemoveTrack("s", "a")
+	settle(t, ch2, p2)
+	if p2.Current() == nil || p2.Current().ID != "c" || len(p2.Queue()) != 1 {
+		t.Fatalf("after removing current: cur=%v queue=%v", p2.Current(), p2.Queue())
+	}
+
+	// Remove the last remaining track: queue empties and current clears.
+	p2.RemoveTrack("s", "c")
+	if p2.Current() != nil || len(p2.Queue()) != 0 || p2.Playing() {
+		t.Fatalf("after removing last: cur=%v queue=%d playing=%v", p2.Current(), len(p2.Queue()), p2.Playing())
+	}
+}
