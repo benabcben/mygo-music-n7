@@ -20,6 +20,8 @@ type scrubState struct {
 	held   bool
 	active bool // dragged since the last frame, to seek once let go
 	level  barState
+	bass   float32
+	bassAt time.Time
 }
 
 func secs(s float64) time.Duration { return time.Duration(s * float64(time.Second)) }
@@ -94,18 +96,51 @@ func (a *app) scrubber(c *ui.Context, st *scrubState, track, fill ui.Color, heig
 		}
 		played := ui.Rect{X: r.X, Y: y, W: max(thick, head-r.X), H: thick}
 		if smoking > 0.01 {
+			lv, live := pl.Levels()
+			now := p.Now()
+			st.level.step(now, lv, live)
+			dt := float32(now.Sub(st.bassAt).Seconds())
+			if st.bassAt.IsZero() || dt <= 0 || dt > 0.2 {
+				dt = 1.0 / 60
+			}
+			st.bassAt = now
+			rawBass := st.level.group(0, 6)
+			rate := float32(5.5)
+			if rawBass > st.bass {
+				rate = 16.0
+			}
+			st.bass += (rawBass - st.bass) * min(1, rate*dt)
+			bass := st.bass
+
+			// Soft outer comet aura ribbon along the played track.
+			auraW := min(float32(84), played.W)
+			if auraW > 2 {
+				auraRect := ui.Rect{X: head - auraW, Y: y - thick*0.65, W: auraW, H: thick * 2.3}
+				p.FillGradient(auraRect, ui.LinearGradient{
+					Angle: 90,
+					From:  smoke.Alpha(0),
+					To:    smoke.Alpha(0.28 * smoking),
+				}, auraRect.H/2)
+			}
 			// A streak of light, brightest at the head.
 			p.FillGradient(played, ui.LinearGradient{Angle: 90, Oklab: true,
-				From: fill.Mix(smoke, smoking).Alpha(0.3), To: fill.Mix(smoke, 0.8*smoking)}, thick/2)
-			lv, live := pl.Levels()
-			st.level.step(p.Now(), lv, live)
-			bass := st.level.group(0, 6)
-			drawSmoke(p, head, cy, p.Now(), bass, smoke, smoking)
-			// The glow of the head, swelling with the bass, and its core.
-			glow := 9 + 8*bass
-			p.Shadow(ui.Rect{X: head, Y: cy}, 0, 0, 0, glow, 2.5+2.5*bass, smoke.Alpha(0.95*smoking))
-			core := thick * (1 + 0.25*bass)
-			p.Fill(ui.Rect{X: head - core/2, Y: cy - core/2, W: core, H: core}, white.Mix(smoke, 0.15).Alpha(smoking), core/2)
+				From: fill.Mix(smoke, smoking).Alpha(0.35), To: fill.Mix(smoke, 0.85*smoking)}, thick/2)
+			drawSmoke(p, head, cy, now, bass, smoke, smoking)
+			// Layered radial GPU bloom around the playhead and its pearl core.
+			outerR := (14 + 10*bass) * smoking
+			p.FillRadialGradient(circle(head, cy, outerR), ui.RadialGradient{Stops: []ui.GradientStop{
+				{Color: smoke.Alpha(0.32 * smoking), At: 0.0},
+				{Color: smoke.Alpha(0.10 * smoking), At: 0.45},
+				{Color: smoke.Alpha(0), At: 1.0},
+			}}, outerR)
+			innerR := (6.5 + 4.5*bass) * smoking
+			p.FillRadialGradient(circle(head, cy, innerR), ui.RadialGradient{Stops: []ui.GradientStop{
+				{Color: white.Alpha(0.85 * smoking), At: 0.0},
+				{Color: smoke.Alpha(0.55 * smoking), At: 0.45},
+				{Color: smoke.Alpha(0), At: 1.0},
+			}}, innerR)
+			core := thick * (1.1 + 0.30*bass)
+			p.Fill(ui.Rect{X: head - core/2, Y: cy - core/2, W: core, H: core}, white.Mix(smoke, 0.12).Alpha(smoking), core/2)
 		} else {
 			p.Fill(played, fill, thick/2)
 		}
@@ -116,7 +151,7 @@ func (a *app) scrubber(c *ui.Context, st *scrubState, track, fill ui.Color, heig
 		}
 		switch {
 		case smoking > 0.01 && (pl.Playing() || smoking < 1):
-			p.AnimationFrame()
+			p.AnimationFrameRate(60)
 		case pl.Playing() && !st.active && dur > 0:
 			// Again when the fill has moved a pixel of the screen, which
 			// takes a good part of a second, rather than every frame.
@@ -127,38 +162,50 @@ func (a *app) scrubber(c *ui.Context, st *scrubState, track, fill ui.Color, heig
 	return s
 }
 
-// Smoke from the playhead: wisps shed one after another, each drifting
-// back along the bar and rising, growing and fading over its life. Where a
-// wisp is follows from the time alone, so nothing is kept between frames.
+// Smoke from the playhead: continuous silk wisps shed smoothly with zero
+// popping, drifting back and rising with delicate optical sparks.
 const (
-	smokeLife  = 1.4 // seconds
-	smokeWisps = 36  // alive at once, at most
+	smokeLife  = 1.35 // seconds
+	smokeWisps = 22   // alive at once
 )
 
-// drawSmoke draws the smoke of a playhead at (x, y) at now, thicker as
-// loud (0 to 1) is higher, at opacity shown.
+// drawSmoke draws smooth radial silk wisps and micro-sparks trailing from (x, y).
 func drawSmoke(p *ui.Painter, x, y float32, now time.Time, loud float32, color ui.Color, shown float32) {
-	t := float64(now.UnixMilli()) / 1000
+	t := float64(now.UnixNano()) / 1e9
 	interval := smokeLife / smokeWisps
 	first := math.Floor(t / interval)
+	mistTint := color.Mix(white, 0.22)
 	for j := range smokeWisps {
 		k := first - float64(j)
 		age := float32(t - k*interval)
 		if age < 0 || age > smokeLife {
 			continue
 		}
-		// A wisp of its own: how fast it drifts and rises, how it curls,
-		// how large it grows. Quiet music sheds fewer of them.
 		r := func(o float64) float32 { return lineRandom(k, o) }
-		if r(5) > 0.6+0.4*loud {
-			continue
-		}
 		f := age / smokeLife
-		wx := x - age*(12+22*r(1))
-		wy := y - age*(12+18*r(2)) + float32(math.Sin(float64(age)*(2.5+2*float64(r(3)))+float64(r(4))*2*math.Pi))*6*f
-		size := 3 + f*(12+10*r(4))
-		alpha := 0.5 * float32(math.Pow(float64(1-f), 1.4)) * shown * (0.75 + 0.5*loud)
-		p.Shadow(ui.Rect{X: wx, Y: wy}, 0, 0, 0, size, size*0.45, color.Alpha(alpha))
+		// Smooth fade-in over first 14% of life, gentle exponential dissolve afterwards.
+		enter := clamp01(f / 0.14)
+		enter = enter * enter * (3 - 2*enter)
+		fade := float32(math.Pow(float64(1-f), 1.55)) * enter
+
+		riseBoost := 1 + 0.45*loud
+		wx := x - age*(14+24*r(1))
+		wy := y - age*(10+16*r(2))*riseBoost + float32(math.Sin(float64(age)*(2.2+2.0*float64(r(3)))+float64(r(4))*2*math.Pi))*5.5*f*(0.8+0.4*loud)
+		rad := (4.5 + f*(13+10*r(4))) * (0.9 + 0.28*loud)
+		alpha := (0.20 + 0.24*loud) * fade * shown
+		if alpha > 0.006 {
+			p.FillRadialGradient(circle(wx, wy, rad), ui.RadialGradient{Stops: []ui.GradientStop{
+				{Color: mistTint.Alpha(alpha), At: 0.0},
+				{Color: color.Alpha(alpha * 0.42), At: 0.48},
+				{Color: color.Alpha(0), At: 1.0},
+			}}, rad)
+		}
+		// Subtle crisp starlight micro-spark on every 4th particle.
+		if int(k)%4 == 0 && f < 0.72 {
+			spAlpha := (0.45 + 0.40*loud) * (1 - f/0.72) * enter * shown
+			sr := 1.1 + 0.7*r(6)
+			p.Fill(circle(wx+2*(r(5)-0.5), wy-2*f, sr), white.Alpha(spAlpha), sr)
+		}
 	}
 }
 

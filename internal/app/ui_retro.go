@@ -21,6 +21,10 @@ var playerStyles = []struct{ id, label string }{
 	{"", N("Cover")},
 	{"vinyl", N("Vinyl")},
 	{"cassette", N("Cassette")},
+	{"cd", N("Crystal CD")},
+	{"halo", N("Acoustic Halo")},
+	{"polaroid", N("Gallery Frame")},
+	{"hifi", N("Hi-Fi VU")},
 }
 
 // retroFrameRate is how often what turns is painted: a record or a reel
@@ -40,6 +44,14 @@ func (a *app) retroPlayer(c *ui.Context, style string, tr *music.Track, art *art
 	switch style {
 	case "cassette":
 		a.cassette(c, tr, art, size, tint)
+	case "cd":
+		a.crystalCD(c, tr, art, size, tint)
+	case "halo":
+		a.acousticHalo(c, art, size, tint)
+	case "polaroid":
+		a.galleryPolaroid(c, tr, art, size, tint)
+	case "hifi":
+		a.hifiDeck(c, tr, art, size, tint)
 	default:
 		a.turntable(c, art, size, tint)
 	}

@@ -20,19 +20,18 @@ import (
 //
 // The experimental fog (settings.Fog) makes it alive, as a mobile player's
 // player's is: fog of the cover's color, billowing as it rises slowly
-// through a deep shade of it, with specks of dust glinting in it, brighter
-// and thicker with the bass. A shader paints it into a canvas, half the
-// window across on the GPU, thirty times a second while the music plays;
-// the CPU paints it still. Paused, the fog glides to a stop, and the
+// through a deep shade of it, with crisp floating light motes glinting over it,
+// brighter and thicker with the bass. A shader paints the silk fog into a
+// high-resolution offscreen canvas on the GPU, locked to 60 fps while music
+// plays; the CPU paints it still. Paused, the fog glides to a stop, and the
 // canvas stays as it is.
 //
 // Another song's backdrop fades in over the last one's, which stays as it
 // was, in a canvas of its own, until it is gone.
 
-// fogSource paints the fog: noise of five octaves, warped by noise of
-// its own so that it billows rather than slides, rising with Time, Fog
-// over Deep where it is thick; thickest a little above the middle, and
-// thinning toward the top and the controls at the foot.
+// fogSource paints layered billowing silk fog: domain-warped multi-octave
+// polynomial noise (precision-safe on mobile GPUs) rising with Time, blending
+// Fog over Deep with rich silk crests, bass illumination, and vignette depth.
 const fogSource = `package main
 
 var Time float
@@ -41,7 +40,9 @@ var Deep vec4
 var Fog vec4
 
 func hash(p vec2) float {
-	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453)
+	p3 := fract(vec3(p.x, p.y, p.x) * 0.1031)
+	p3 += dot(p3, vec3(p3.y, p3.z, p3.x) + vec3(33.33, 33.33, 33.33))
+	return fract((p3.x + p3.y) * p3.z)
 }
 
 func noise(p vec2) float {
@@ -55,12 +56,23 @@ func noise(p vec2) float {
 	return mix(mix(a, b, u.x), mix(c, d, u.x), u.y)
 }
 
-func fbm(p vec2) float {
+func fbm3(p vec2) float {
 	v := 0.0
 	amp := 0.5
-	for i := 0; i < 5; i++ {
+	for i := 0; i < 3; i++ {
 		v += amp * noise(p)
-		p = p*2.03 + vec2(1.7, 9.2)
+		p = p*2.04 + vec2(1.7, 9.2)
+		amp *= 0.5
+	}
+	return v
+}
+
+func fbm4(p vec2) float {
+	v := 0.0
+	amp := 0.5
+	for i := 0; i < 4; i++ {
+		v += amp * noise(p)
+		p = p*2.03 + vec2(2.3, 7.8)
 		amp *= 0.5
 	}
 	return v
@@ -69,39 +81,32 @@ func fbm(p vec2) float {
 func Fragment(dst vec4, pos vec2) vec4 {
 	size := rectSize()
 	uv := pos / size
-	p := pos / size.y * 2.4
+	p := pos / size.y * 2.5
 	t := Time
-	rise := vec2(0, t*0.1)
-	q := vec2(fbm(p+rise+vec2(0, t*0.04)), fbm(p+rise+vec2(5.2, 1.3)-vec2(t*0.05, 0)))
-	f := fbm(p + rise + 0.9*q)
-	// Broad banks of it, and the puffs within them.
-	bank := fbm(p*0.45 + rise*0.6 + vec2(3.7, 0))
-	cloud := smoothstep(0.3-0.06*Bass, 0.78, f) * (0.45 + 0.75*smoothstep(0.3, 0.65, bank))
-	// Thickest a little above the middle.
-	m := smoothstep(-0.1, 0.4, uv.y) * (1.0 - 0.5*smoothstep(0.65, 1.0, uv.y))
-	c := mix(Deep.rgb, Fog.rgb, min(cloud*m*(0.85+0.35*Bass), 1.0))
-	// A broad glow behind it all, darker at the corners.
+	rise := vec2(0, t*0.11)
+	q := vec2(fbm3(p+rise+vec2(0, t*0.045)), fbm3(p+rise+vec2(5.2, 1.3)-vec2(t*0.055, 0)))
+	f := fbm4(p + rise + 0.95*q)
+	// Broad silk banks and sculptural mist crests.
+	bank := fbm3(p*0.46 + rise*0.6 + vec2(3.7, 1.1))
+	mist := smoothstep(0.24-0.06*Bass, 0.78, f)
+	crest := pow(smoothstep(0.42-0.05*Bass, 0.88, f), 1.6)
+	cloud := (mist*0.65 + crest*0.55) * (0.48 + 0.72*smoothstep(0.28, 0.68, bank))
+	// Thickest a little above the middle, softening toward the controls below.
+	m := smoothstep(-0.08, 0.42, uv.y) * (1.0 - 0.48*smoothstep(0.66, 1.0, uv.y))
+	c := mix(Deep.rgb, Fog.rgb, min(cloud*m*(0.88+0.36*Bass), 1.0))
+	// Silk highlight glaze along dense crests on strong bass.
+	c += Fog.rgb * crest * m * (0.14 + 0.22*Bass)
+	// A broad studio glow behind it all, richer vignette at the corners.
 	g := length((uv - vec2(0.5, 0.42)) * vec2(1.0, 1.25))
-	c *= 1.08 - 0.45*smoothstep(0.2, 0.85, g)
-	// Specks of dust, rising with the fog, each glinting in its own time.
-	cell := size.y / 22
-	sp := (pos + vec2(0, t*cell*0.9)) / cell
-	id := floor(sp)
-	h := hash(id + vec2(3.1, 7.7))
-	if h > 0.93 {
-		at := vec2(hash(id+vec2(1.3, 2.9)), hash(id+vec2(8.1, 4.3)))*0.8 + 0.1
-		d := length((fract(sp)-at)*cell) / max(cell*0.05, 0.7)
-		glint := 0.5 + 0.5*sin(t*(1.5+2.0*h)+h*40.0)
-		c += vec3(0.75, 0.82, 1.0) * exp(-d*d) * glint * (0.25 + 0.3*m)
-	}
+	c *= 1.10 - 0.44*smoothstep(0.18, 0.86, g)
 	return vec4(c, 1)
 }
 `
 
 var fogShader = sync.OnceValue(func() *shader.Shader { return shader.MustCompile(fogSource) })
 
-// backdropFrame is how often the fog is painted while it moves.
-const backdropFrame = time.Second / 30
+// backdropFrame is how often the fog is painted while it moves (60 fps vsync).
+const backdropFrame = time.Second / 60
 
 // backdropFade is how long another song's backdrop takes to fade in.
 const backdropFade = 700 * time.Millisecond
@@ -109,17 +114,18 @@ const backdropFade = 700 * time.Millisecond
 // backdropCache is the backdrop as last painted, and where the fog's
 // drift and its pulse are.
 type backdropCache struct {
-	canvas *ui.Canvas
-	before *ui.Canvas // the song before's, fading out over it
-	fadeAt time.Time  // when it began to
-	art    *artwork
-	tint   ui.Color
-	fog    bool
-	at     time.Time // when it was painted
-	drift  float64   // the clouds' time, in seconds, which stops on pause
-	speed  float64   // how fast drift goes: 1 playing, 0 paused
-	level  barState
-	last   time.Time
+	canvas     *ui.Canvas
+	before     *ui.Canvas // the song before's, fading out over it
+	fadeAt     time.Time  // when it began to
+	art        *artwork
+	tint       ui.Color
+	fog        bool
+	at         time.Time // when it was painted
+	drift      float64   // the clouds' time, in seconds, which stops on pause
+	speed      float64   // how fast drift goes: 1 playing, 0 paused
+	level      barState
+	smoothBass float32
+	last       time.Time
 }
 
 // backdrop paints the backdrop behind Now Playing, still or fog.
@@ -128,11 +134,12 @@ func (a *app) backdrop(c *ui.Context, art *artwork, tint ui.Color) {
 	fog, still := a.settings.Fog, c.Preferences().ReduceMotion
 	ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().Draw(func(p *ui.Painter, r ui.Rect) {
 		// The CPU, drawing the fog for want of a GPU, paints far fewer
-		// pixels, and those once a song: the fog stays still.
+		// pixels, and those once a song: the fog stays still. On GPU, render
+		// up to ~760px across so the silk mist looks crisp even on large car screens.
 		gpu := p.Accelerated()
 		div := float32(8)
 		if fog && gpu {
-			div = 4
+			div = max(float32(2), r.W/760)
 		}
 		cw, ch := int(r.W/div)+1, int(r.H/div)+1
 		bd := &a.backdropCache
@@ -155,7 +162,7 @@ func (a *app) backdrop(c *ui.Context, art *artwork, tint ui.Color) {
 				bd.canvas = ui.NewCanvas(cw, ch)
 			}
 			bd.art, bd.tint, bd.fog, bd.at = art, tint, fog, now
-			bass := bd.level.group(0, 6)
+			bass := bd.smoothBass
 			bd.canvas.Draw(p, func(cp *ui.Painter) {
 				box := ui.Rect{W: float32(cw), H: float32(ch)}
 				if fog {
@@ -176,8 +183,11 @@ func (a *app) backdrop(c *ui.Context, art *artwork, tint ui.Color) {
 				bd.before = nil
 			}
 		}
+		if fog {
+			drawFogMotes(p, r, tint, float32(bd.drift), bd.smoothBass)
+		}
 		if moved {
-			p.After(backdropFrame)
+			p.AnimationFrameRate(60)
 		}
 	})
 }
@@ -186,22 +196,67 @@ func (a *app) backdrop(c *ui.Context, art *artwork, tint ui.Color) {
 // either still moves.
 func (bd *backdropCache) step(now time.Time, playing bool, lv [player.Bands]float32, live bool) bool {
 	dt := now.Sub(bd.last).Seconds()
-	if bd.last.IsZero() || dt > 0.2 {
-		dt = 1.0 / 30
+	if bd.last.IsZero() || dt <= 0 || dt > 0.2 {
+		dt = 1.0 / 60
 	}
 	bd.last = now
 	to := 0.0
 	if playing {
 		to = 1
 	}
-	// The drift eases in as the music plays, and glides to a stop.
-	bd.speed += (to - bd.speed) * min(1, 2.5*dt)
+	// The drift eases in as the music plays, and glides smoothly to a stop.
+	bd.speed += (to - bd.speed) * min(1, 3.2*dt)
 	if math.Abs(to-bd.speed) < 0.005 {
 		bd.speed = to
 	}
 	bd.drift += bd.speed * dt
 	bd.level.step(now, lv, live)
-	return bd.speed > 0 || bd.level.group(0, 6) > 0.004
+	rawBass := bd.level.group(0, 6)
+	rate := 5.0
+	if rawBass > bd.smoothBass {
+		rate = 14.0
+	}
+	bd.smoothBass += (rawBass - bd.smoothBass) * min(1, float32(rate*dt))
+	if bd.smoothBass < 0.002 && rawBass == 0 {
+		bd.smoothBass = 0
+	}
+	return bd.speed > 0 || bd.level.group(0, 6) > 0.004 || bd.smoothBass > 0.004
+}
+
+// drawFogMotes renders crisp native-resolution optical dust bokeh motes drifting
+// gracefully over the fog backdrop without low-res shader pixelation.
+func drawFogMotes(p *ui.Painter, r ui.Rect, tint ui.Color, drift, bass float32) {
+	if r.W <= 0 || r.H <= 0 {
+		return
+	}
+	moteTint := white.Mix(tint, 0.28)
+	const motes = 20
+	for i := range motes {
+		fi := float64(i)
+		rx := lineRandom(fi, 1.37)
+		ry0 := lineRandom(fi, 4.91)
+		speed := 0.018 + 0.022*lineRandom(fi, 7.13)
+		phase := float64(lineRandom(fi, 9.71)) * 2 * math.Pi
+		sz := 2.4 + 3.2*lineRandom(fi, 2.83) + 1.8*bass
+
+		xFrac := rx + 0.018*float32(math.Sin(float64(drift)*0.55+phase))
+		yFrac := float32(math.Mod(float64(ry0)-float64(drift*speed)+100.0, 1.0))
+
+		// Fade softly near top and bottom edges so wrapping is invisible.
+		edgeFade := clamp01(min(yFrac*5, (1-yFrac)*5))
+		twinkle := 0.35 + 0.65*float32(0.5+0.5*math.Sin(float64(drift)*(1.4+1.6*float64(lineRandom(fi, 5.2)))+phase))
+		alpha := (0.20 + 0.28*bass) * edgeFade * twinkle
+		if alpha < 0.01 {
+			continue
+		}
+		mx := r.X + xFrac*r.W
+		my := r.Y + yFrac*r.H
+		p.FillRadialGradient(circle(mx, my, sz), ui.RadialGradient{Stops: []ui.GradientStop{
+			{Color: white.Alpha(min(1, alpha*1.35)), At: 0.0},
+			{Color: moteTint.Alpha(alpha * 0.55), At: 0.42},
+			{Color: moteTint.Alpha(0), At: 1.0},
+		}}, sz)
+	}
 }
 
 // drawBackdrop paints the still backdrop in r.

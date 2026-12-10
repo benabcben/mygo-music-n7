@@ -350,7 +350,7 @@ func (a *app) settingsSections(c *ui.Context, p palette) []settingsSection {
 				a.changed()
 			}
 		})
-		row(T("Now Playing Style"), T("Show the song playing as its cover, or as a record or a cassette turning as it plays"), func() {
+		row(T("Now Playing Style"), T("Show the song playing as its cover, vinyl, cassette, CD, acoustic halo, gallery frame, or Hi-Fi VU deck"), func() {
 			labels := make([]string, len(playerStyles))
 			at := 0
 			for i, ps := range playerStyles {

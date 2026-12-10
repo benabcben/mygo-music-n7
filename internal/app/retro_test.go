@@ -14,7 +14,15 @@ func TestChoosePlayerStyle(t *testing.T) {
 	tt := ui.NewTester(a.settingsView, 780, 800)
 	settled(tt)
 	shown := "Cover"
-	for _, c := range []struct{ item, want string }{{"Vinyl", "vinyl"}, {"Cassette", "cassette"}, {"Cover", ""}} {
+	for _, c := range []struct{ item, want string }{
+		{"Vinyl", "vinyl"},
+		{"Cassette", "cassette"},
+		{"Crystal CD", "cd"},
+		{"Acoustic Halo", "halo"},
+		{"Gallery Frame", "polaroid"},
+		{"Hi-Fi VU", "hifi"},
+		{"Cover", ""},
+	} {
 		// The select, by the style it shows: its label is the row's too.
 		if err := tt.Click(shown); err != nil {
 			t.Fatal(err)
