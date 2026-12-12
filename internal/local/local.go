@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -22,6 +23,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"github.com/dhowden/tag"
 
 	"mygo-music/internal/i18n"
 	"mygo-music/internal/lyrics"
@@ -726,6 +729,43 @@ func (s *Source) Lyrics(id string) (*music.Lyrics, error) {
 		return &music.Lyrics{LRC: t.lyrics}, nil
 	}
 	return &music.Lyrics{}, nil
+}
+
+// SaveCover stores downloaded cover artwork in the local cover cache and
+// assigns it to track id as well as any coverless sibling tracks in the same
+// album. Returns the new FileURL and all updated track IDs.
+func (s *Source) SaveCover(id string, data []byte) (imageURL string, updatedIDs []string, err error) {
+	if len(data) == 0 || len(data) > 10<<20 {
+		return "", nil, fmt.Errorf("invalid cover image size: %d", len(data))
+	}
+	mime := http.DetectContentType(data)
+	path := s.keepCover(&tag.Picture{Data: data, MIMEType: mime})
+	if path == "" {
+		return "", nil, fmt.Errorf("unsupported cover image format (%s)", mime)
+	}
+	prev := s.cat.Load()
+	target, ok := prev.byID[id]
+	if !ok {
+		return "", nil, music.ErrUnavailable
+	}
+	entries := make(map[string]entry, len(prev.items))
+	list := make([]entry, 0, len(prev.items))
+	updatedIDs = append(updatedIDs, id)
+	for _, it := range prev.items {
+		e := it.entry
+		if it.id == id {
+			e.Cover = path
+		} else if target.album != nil && it.album == target.album && e.Cover == "" && e.Sidecar == "" {
+			e.Cover = path
+			updatedIDs = append(updatedIDs, it.id)
+		}
+		entries[e.Path] = e
+		list = append(list, e)
+	}
+	s.cat.Store(buildCatalog(list))
+	s.saveIndex(entries)
+	s.notify()
+	return music.FileURL(path), updatedIDs, nil
 }
 
 // Stream answers the file itself. The quality asked for doesn't come into it.

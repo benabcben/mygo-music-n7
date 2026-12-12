@@ -194,9 +194,15 @@ func (a *app) coverCard(c *ui.Context, name, cover, sub string, play func()) boo
 	return a.coverCardWith(c, name, cover, iconNote, sub, play)
 }
 
-// coverCardWith is a card that shows icon if there's no cover to show, as a
-// source needn't have one.
+// coverCardWith is a card that renders a curated gradient poster when cover is
+// empty instead of a generic placeholder symbol.
 func (a *app) coverCardWith(c *ui.Context, name, cover string, icon *ui.SVG, sub string, play func()) bool {
+	return a.coverCardPoster(c, "", name, cover, sub, play)
+}
+
+// coverCardPoster is like coverCardWith, using kind to select a bespoke poster
+// theme (such as listening charts or cloud music) when cover is empty.
+func (a *app) coverCardPoster(c *ui.Context, kind, name, cover, sub string, play func()) bool {
 	p := a.pal
 	// From the top: a grid stretches the cards of a row as tall as the
 	// tallest, whose name or line under it takes two lines.
@@ -213,11 +219,13 @@ func (a *app) coverCardWith(c *ui.Context, name, cover string, icon *ui.SVG, sub
 		}
 		art.AnimatePose(lift, ui.Snappy)
 		art.Children(func() {
-			a.coverFill(c, cover, 400, 14)
 			if cover == "" {
-				ui.Row(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, icon).Size(40, 40).TextColor(p.faint)
+				poster := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(14)
+				poster.Draw(func(painter *ui.Painter, r ui.Rect) {
+					drawCardPoster(painter, r, 14, kind, name, sub)
 				})
+			} else {
+				a.coverFill(c, cover, 400, 14)
 			}
 			if play != nil {
 				a.coverPlayButton(c, hovered, play)
@@ -522,7 +530,7 @@ func (a *app) trackRow(c *ui.Context, tracks []music.Track, i int, covers bool, 
 			}
 		})
 		if covers {
-			a.cover(c, tr.Album.ImageURL, 96, 42, 8)
+			a.trackCover(c, tr, 96, 42, 8, false)
 		}
 		ui.Column(c).Grow(3).Basis(0).MinWidth(0).Gap(3).Children(func() {
 			name := p.text

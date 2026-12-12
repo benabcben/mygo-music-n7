@@ -1512,3 +1512,53 @@ func TestPlaceholderSidecarLyricsIgnoredAndReplaced(t *testing.T) {
 		t.Fatalf("sidecar not replaced: %q, %v", string(b), err)
 	}
 }
+
+func TestSaveCoverSharesAcrossAlbumAndPersists(t *testing.T) {
+	dir := t.TempDir()
+	dataDir := t.TempDir()
+
+	// Track with same-basename sidecar vs two coverless tracks sharing an album.
+	pSide := filepath.Join(dir, "solo.wav")
+	pSideImg := filepath.Join(dir, "solo.jpg")
+	p1 := filepath.Join(dir, "alb1.wav")
+	p2 := filepath.Join(dir, "alb2.wav")
+
+	write(t, pSide, wavWith([2]string{"INAM", "Solo"}))
+	write(t, pSideImg, jpegData)
+	write(t, p1, wavWith([2]string{"INAM", "Pista 11"}, [2]string{"IART", "Nightwish"}, [2]string{"IPRD", "Imaginaerum"}))
+	write(t, p2, wavWith([2]string{"INAM", "Pista 12"}, [2]string{"IART", "Nightwish"}, [2]string{"IPRD", "Imaginaerum"}))
+
+	s := New(dataDir)
+	s.AddFolders(dir)
+	wait(t, s)
+
+	if got := songNamed(t, s, "Solo").Album.ImageURL; got != music.FileURL(pSideImg) {
+		t.Fatalf("same-basename sidecar = %q, want %q", got, music.FileURL(pSideImg))
+	}
+	t1 := songNamed(t, s, "Pista 11")
+	t2 := songNamed(t, s, "Pista 12")
+	if t1.Album.ImageURL != "" || t2.Album.ImageURL != "" {
+		t.Fatalf("expected coverless tracks initially, got %q / %q", t1.Album.ImageURL, t2.Album.ImageURL)
+	}
+
+	imgURL, updated, err := s.SaveCover(t2.ID, jpegData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if imgURL == "" || len(updated) != 2 {
+		t.Fatalf("SaveCover = (%q, %v), want non-empty url and 2 updated IDs", imgURL, updated)
+	}
+	if got1 := songNamed(t, s, "Pista 11").Album.ImageURL; got1 != imgURL {
+		t.Fatalf("sibling track cover = %q, want %q", got1, imgURL)
+	}
+
+	// Survives Rescan and fresh New(dataDir) reload.
+	rescan(t, s)
+	if got2 := songNamed(t, s, "Pista 12").Album.ImageURL; got2 != imgURL {
+		t.Fatalf("after Rescan: cover = %q, want %q", got2, imgURL)
+	}
+	reloaded := New(dataDir)
+	if gotReloaded := songNamed(t, reloaded, "Pista 11").Album.ImageURL; gotReloaded != imgURL {
+		t.Fatalf("after New reload: cover = %q, want %q", gotReloaded, imgURL)
+	}
+}

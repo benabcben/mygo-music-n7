@@ -216,6 +216,7 @@ func walk(ctx context.Context, folders []string) []found {
 	var files []found
 	seen := map[string]bool{}
 	sidecars := map[string]string{}
+	trackSidecars := map[string]string{}
 	ranks := map[string]int{}
 	for _, root := range folders {
 		start := root
@@ -247,6 +248,13 @@ func walk(ctx context.Context, folders []string) []found {
 				}
 				return nil
 			}
+			if isTrackImageExt(filepath.Ext(name)) {
+				stem := strings.ToLower(strings.TrimSuffix(path, filepath.Ext(path)))
+				if _, ok := trackSidecars[stem]; !ok {
+					trackSidecars[stem] = path
+				}
+				return nil
+			}
 			switch strings.ToLower(filepath.Ext(name)) {
 			case ".mp3", ".flac", ".ogg", ".wav", ".m4a", ".aac":
 			default:
@@ -265,9 +273,22 @@ func walk(ctx context.Context, folders []string) []found {
 		})
 	}
 	for i := range files {
-		files[i].sidecar = sidecars[filepath.Dir(files[i].path)]
+		stem := strings.ToLower(strings.TrimSuffix(files[i].path, filepath.Ext(files[i].path)))
+		if ts := trackSidecars[stem]; ts != "" {
+			files[i].sidecar = ts
+		} else {
+			files[i].sidecar = sidecars[filepath.Dir(files[i].path)]
+		}
 	}
 	return files
+}
+
+func isTrackImageExt(ext string) bool {
+	switch strings.ToLower(ext) {
+	case ".jpg", ".jpeg", ".png", ".webp":
+		return true
+	}
+	return false
 }
 
 // sidecarRank says how much a file's name makes it a folder's cover, lowest

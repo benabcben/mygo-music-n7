@@ -95,6 +95,7 @@ type settings struct {
 	CarAutoCheckUpdates *bool     `json:"carAutoCheckUpdates,omitempty"`
 	CarUpdateChecked    time.Time `json:"carUpdateChecked,omitzero"`
 	LocalAutoLyrics     *bool     `json:"localAutoLyrics,omitempty"`
+	LocalAutoCovers     *bool     `json:"localAutoCovers,omitempty"`
 	LocalLyricsProvider string    `json:"localLyricsProvider,omitempty"`
 	LocalLyricsAPIKey   string    `json:"localLyricsAPIKey,omitempty"`
 	LocalLyricsBaseURL  string    `json:"localLyricsBaseURL,omitempty"`
@@ -109,6 +110,10 @@ func (s *settings) autoCheckCarUpdates() bool {
 
 func (s *settings) localAutoLyricsEnabled() bool {
 	return s.LocalAutoLyrics == nil || *s.LocalAutoLyrics
+}
+
+func (s *settings) localAutoCoversEnabled() bool {
+	return s.LocalAutoCovers == nil || *s.LocalAutoCovers
 }
 
 func defaultSettings() settings {

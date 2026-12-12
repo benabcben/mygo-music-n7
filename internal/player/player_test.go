@@ -356,3 +356,19 @@ func TestRemoveTrack(t *testing.T) {
 		t.Fatalf("after removing last: cur=%v queue=%d playing=%v", p2.Current(), len(p2.Queue()), p2.Playing())
 	}
 }
+
+func TestUpdateTrackImage(t *testing.T) {
+	p, ch, q := pickyQueue()
+	defer p.stop()
+
+	p.PlayTrack(q, 0)
+	settle(t, ch, p)
+
+	p.UpdateTrackImage("s", []string{"a", "c"}, "file:///cover.jpg")
+	if p.Current() == nil || p.Current().Album.ImageURL != "file:///cover.jpg" {
+		t.Fatalf("current ImageURL = %v", p.Current())
+	}
+	if p.Queue()[2].Album.ImageURL != "file:///cover.jpg" || p.Queue()[1].Album.ImageURL != "" {
+		t.Fatalf("queue ImageURLs = %q, %q", p.Queue()[1].Album.ImageURL, p.Queue()[2].Album.ImageURL)
+	}
+}

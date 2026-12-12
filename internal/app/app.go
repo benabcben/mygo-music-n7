@@ -174,6 +174,9 @@ type app struct {
 	localLyricsBusy  map[string]bool
 	localLyricsTried map[string]bool
 	localLyricsDirty bool
+	localCoversBusy  map[string]bool
+	localCoversTried map[string]bool
+	localCoverSem    chan struct{}
 
 	restored     bool   // playback picked up where it was left
 	savedSession string // the session as last kept
@@ -408,6 +411,7 @@ func Run() error {
 			a.keepSession()
 			a.syncCaptions()
 			a.maybeAutoRecognizeLocalLyrics()
+			a.maybeAutoMatchLocalCover()
 		}
 		a.volume = a.settings.Volume
 		a.pl.SetVolume(a.volume)

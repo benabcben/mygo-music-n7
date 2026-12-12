@@ -220,8 +220,14 @@ async function request(path, params = {}, options = {}) {
       error.neteaseCode = code;
       throw error;
     }
-    if (code === 405) throw new Error("网易云暂时限制了请求，请稍后再试");
-    throw new Error(`网易云接口返回错误（${Number.isFinite(code) ? code : "未知"}）`);
+    if (code === 405) {
+      const error = new Error("网易云暂时限制了请求，请稍后再试");
+      error.neteaseCode = code;
+      throw error;
+    }
+    const error = new Error(`网易云接口返回错误（${Number.isFinite(code) ? code : "未知"}）`);
+    if (Number.isFinite(code)) error.neteaseCode = code;
+    throw error;
   }
   acceptResponseCookies(response, activeSession);
   return body;
@@ -472,6 +478,56 @@ export async function home() {
   };
 }
 
+async function fetchPlayRecord(uid, week) {
+  const key = week ? "weekData" : "allData";
+  const extract = (data) => (Array.isArray(data?.[key]) ? data[key] : []);
+  let primaryError = null;
+  try {
+    const data = await retrying(() => eapi("/api/v1/play/record", { uid: Number(uid), type: week ? 1 : 0 }, { keepSession: true }));
+    return { entries: extract(data), blocked: false, error: null };
+  } catch (error) {
+    if (error.code === "signIn") throw error;
+    primaryError = error;
+  }
+  if (primaryError?.neteaseCode !== -2) {
+    try {
+      const data = await retrying(() => request("/api/v1/play/record", { uid, type: week ? 1 : 0 }, { keepSession: true }));
+      return { entries: extract(data), blocked: false, error: null };
+    } catch (error) {
+      if (error.code === "signIn") throw error;
+      return {
+        entries: null,
+        blocked: error.neteaseCode === -2 || primaryError?.neteaseCode === -2,
+        error,
+      };
+    }
+  }
+  return { entries: null, blocked: true, error: primaryError };
+}
+
+async function fetchRecentPlayedSongs(week) {
+  try {
+    const data = await retrying(() => eapi("/api/play-record/song/list", { limit: 100 }, { keepSession: true }));
+    const list = Array.isArray(data?.data?.list) ? data.data.list : [];
+    const valid = list.filter((item) => item?.data?.id);
+    let picked = valid;
+    if (week) {
+      const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+      const weekly = valid.filter((item) => Number(item.playTime || 0) >= cutoff);
+      if (weekly.length) picked = weekly;
+    }
+    const unique = new Map();
+    for (const item of picked) {
+      const id = String(item.data.id);
+      if (!unique.has(id)) unique.set(id, item.data);
+    }
+    return [...unique.values()];
+  } catch (error) {
+    if (error.code === "signIn") throw error;
+    return [];
+  }
+}
+
 export async function browse({ page }) {
   if (/^cloud:\d+$/.test(page)) {
     await requireAccount();
@@ -491,10 +547,32 @@ export async function browse({ page }) {
   if (page === "record:week" || page === "record:all") {
     const profile = await requireAccount();
     const week = page === "record:week";
-    const data = await request("/api/v1/play/record", { uid: profile.id, type: week ? 1 : 0 }, { keepSession: true });
-    const entries = data[week ? "weekData" : "allData"];
-    if (!Array.isArray(entries)) throw new Error("网易云未返回有效的听歌排行");
-    return { title: week ? "最近一周 · 听歌排行" : "所有时间 · 听歌排行", sections: [{ tracks: entries.filter(item => item.song?.id).map(item => toTrack(item.song)), empty: "暂无听歌记录" }] };
+    const title = week ? "最近一周 · 听歌排行" : "所有时间 · 听歌排行";
+    const record = await fetchPlayRecord(profile.id, week);
+    let songs = Array.isArray(record.entries) ? record.entries.filter((item) => item?.song?.id).map((item) => item.song) : [];
+    let fromRecent = false;
+    if (!songs.length) {
+      songs = await fetchRecentPlayedSongs(week);
+      if (songs.length) fromRecent = true;
+    }
+    if (songs.length) {
+      let detailed = songs;
+      try {
+        detailed = await songDetails(songs.map((song) => song.id), songs, { keepSession: true });
+      } catch (error) {
+        if (error.code === "signIn") throw error;
+      }
+      return {
+        title,
+        ...(fromRecent ? { subtitle: "最近播放记录" } : {}),
+        sections: [{ tracks: detailed.map(toTrack), empty: "暂无听歌记录" }],
+      };
+    }
+    if (record.blocked) {
+      return { title, sections: [{ tracks: [], empty: "听歌排行受网易云隐私设置限制，请在网易云 App「设置 → 消息和隐私」调整后重试" }] };
+    }
+    if (record.error) throw record.error;
+    return { title, sections: [{ tracks: [], empty: week ? "最近一周暂无听歌记录" : "暂无听歌记录" }] };
   }
   if (page === "discovery") {
     return { title: "推荐歌单", sections: [{ playlists: await discoveryPlaylists(), empty: "暂时没有推荐歌单" }] };
@@ -641,6 +719,31 @@ export async function artist({ id }) {
   };
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isTransientRefusal(error) {
+  if (!error) return false;
+  if (error.neteaseCode === 460 || error.neteaseCode === -460 || error.neteaseCode === 405) return true;
+  return /操作频繁|限制了请求|超时/.test(String(error.message || ""));
+}
+
+async function retrying(run, hint) {
+  let lastError = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await run();
+    } catch (error) {
+      lastError = error;
+      if (attempt === 2 || !isTransientRefusal(error)) break;
+      await sleep(700 * (attempt + 1) * (attempt + 1));
+    }
+  }
+  if (hint && isTransientRefusal(lastError)) throw new Error(hint);
+  throw lastError;
+}
+
 async function likedIDs() {
   const activeSession = currentSession();
   const generation = epoch;
@@ -648,7 +751,7 @@ async function likedIDs() {
   checkAccountSession(activeSession, generation);
   if (likedCache && likedCache.uid === profile.id && Date.now() - likedCache.at < 60000) return likedCache.ids;
   const revision = likedRevision;
-  const data = await eapi("/api/song/like/get", { uid: profile.id }, { session: activeSession, keepSession: true });
+  const data = await retrying(() => eapi("/api/song/like/get", { uid: profile.id }, { session: activeSession, keepSession: true }));
   checkAccountSession(activeSession, generation);
   if (revision !== likedRevision) throw new Error("喜欢状态已更新，请重试");
   const ids = (data.ids || []).map(String);
@@ -683,9 +786,9 @@ export async function like({ id, on }) {
   const generation = epoch;
   await requireAccount();
   checkAccountSession(activeSession, generation);
-  await eapi("/api/radio/like", { alg: "itembased", trackId: identity.audio, like: String(!!on), time: "3" }, {
+  await retrying(() => eapi("/api/radio/like", { alg: "itembased", trackId: identity.audio, like: String(!!on), time: "3" }, {
     session: activeSession, keepSession: true,
-  });
+  }), "网易云拒绝了这次操作（风控或操作频繁），请等约 30 秒后再点红心");
   checkAccountSession(activeSession, generation);
   likedRevision++;
   likedCache = null;

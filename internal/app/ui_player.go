@@ -463,7 +463,7 @@ func (a *app) playerBar(c *ui.Context) {
 					mini.Opacity(0)
 				}
 				mini.Children(func() {
-					a.cover(c, tr.Album.ImageURL, 120, 48, npFromRadius).Shadow(0, 2, 8, 0, p.cardShade)
+					a.trackCover(c, tr, 120, 48, npFromRadius, false).Shadow(0, 2, 8, 0, p.cardShade)
 					if hovered {
 						ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(npFromRadius).Center().
 							Background(ui.RGBA(0, 0, 0, 0.35)).TextColor(ui.RGB(255, 255, 255)).Children(func() {
@@ -539,7 +539,7 @@ func (a *app) compactPlayerBar(c *ui.Context, tr *music.Track) {
 			info := ui.ButtonBase(c.Key("info")).Grow(1).Shrink(1).MinWidth(0).Gap(8).Label(T("Open Now Playing")).AlignItems(ui.Center)
 			info.Children(func() {
 				if tr != nil {
-					a.cover(c, tr.Album.ImageURL, 96, 34, 7).Shrink(0)
+					a.trackCover(c, tr, 96, 34, 7, false).Shrink(0)
 				}
 				name := T("Not Playing")
 				if tr != nil {

@@ -191,3 +191,49 @@ func TestCarQQUpdate(t *testing.T) {
 		t.Fatal("user data changed")
 	}
 }
+
+// Upgrading an older bundled NetEase plugin refreshes index.js in place without disturbing user files.
+func TestUpgradeBundledNetease(t *testing.T) {
+	root := t.TempDir()
+	neteaseDir := filepath.Join(root, "netease")
+	if err := os.MkdirAll(neteaseDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	old := `export async function browse({ page }) { if (page === "record:week") { return request("/api/v1/play/record", {}); } }`
+	if err := os.WriteFile(filepath.Join(neteaseDir, "index.js"), []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(neteaseDir, "keep"), []byte("user"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := upgradeBundledNetease(root); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(neteaseDir, "index.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "fetchPlayRecord") {
+		t.Fatal("bundled NetEase plugin was not upgraded")
+	}
+	b, _ = os.ReadFile(filepath.Join(neteaseDir, "keep"))
+	if string(b) != "user" {
+		t.Fatal("sibling file changed")
+	}
+
+	// Custom or empty files must not be overwritten.
+	customDir := filepath.Join(t.TempDir(), "netease")
+	if err := os.MkdirAll(customDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(customDir, "index.js"), []byte(`console.log("custom");`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := upgradeBundledNetease(filepath.Dir(customDir)); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = os.ReadFile(filepath.Join(customDir, "index.js"))
+	if string(b) != `console.log("custom");` {
+		t.Fatal("custom NetEase plugin was overwritten")
+	}
+}

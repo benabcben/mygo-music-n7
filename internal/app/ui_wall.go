@@ -151,8 +151,10 @@ func (a *app) wallSong(c *ui.Context, tr *music.Track, art *artwork, top, h floa
 			}
 			a.npBreathe(cov, scale)
 			in := artIn(cov, bitmap(art))
-			if in < 1 {
-				cov.Background(white.Alpha(0.08))
+			if tr.Album.ImageURL == "" || (art != nil && art.failed) || in < 1 {
+				cov.Draw(func(p *ui.Painter, r ui.Rect) {
+					drawTrackPoster(p, r, radius, tr, true)
+				})
 			}
 			cov.Children(func() { artImage(c, bitmap(art), radius, in) })
 		})
@@ -360,8 +362,8 @@ func (a *app) wallTile(c *ui.Context, tr *music.Track, i int, x float32, playing
 		tile.Shadow(0, 14, 30, -8, ui.RGBA(0, 0, 0, 0.6))
 	}
 	tile.Children(func() {
-		a.cover(c, tr.Album.ImageURL, 240, wallTile, 12)
-		if hovered {
+		a.trackCover(c, tr, 240, wallTile, 12, true)
+		if hovered && tr.Album.ImageURL != "" {
 			// Its name and artists over a shade along its foot, on the
 			// cover, so that they move with it.
 			ui.Column(c.Key("caption")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(12).Padding(8).Gap(1).

@@ -83,6 +83,9 @@ func (a *app) songItems(tr *music.Track, pid string) func(m *ui.Menu) {
 			if m.Item(T("Recognize Lyrics")).Chosen() {
 				a.recognizeLocalLyrics(*tr, true)
 			}
+			if m.Item(T("Match Cover")).Chosen() {
+				a.matchLocalCover(*tr, true)
+			}
 			if m.Item(T("Remove from List")).Chosen() {
 				a.hideLocalTrack(*tr)
 			}

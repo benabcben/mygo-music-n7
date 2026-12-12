@@ -22,6 +22,9 @@ func seedN7Plugins(dir string) error {
 	if err := upgradeBundledKugou(dir); err != nil {
 		return err
 	}
+	if err := upgradeBundledNetease(dir); err != nil {
+		return err
+	}
 	if err := updateCarQQ(filepath.Join(dir, "qqmusic-qr")); err != nil {
 		return err
 	}
@@ -143,6 +146,31 @@ func upgradeBundledKugou(dir string) error {
 		return err
 	}
 	return os.WriteFile(main, fresh, 0600)
+}
+
+// upgradeBundledNetease updates the older bundled NetEase plugin in place so
+// listening ranking and recent-play fallbacks work without touching plugin-data.
+func upgradeBundledNetease(dir string) error {
+	main := filepath.Join(dir, "netease", "index.js")
+	data, err := os.ReadFile(main)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if len(data) == 0 {
+		return nil
+	}
+	text := string(data)
+	if !strings.Contains(text, "/api/v1/play/record") || strings.Contains(text, "fetchPlayRecord") {
+		return nil
+	}
+	fresh, err := n7Plugins.ReadFile("bundled_plugins/netease/index.js")
+	if err != nil {
+		return err
+	}
+	return atomicCarWrite(main, fresh)
 }
 
 // Upgrade only the exact older bundled source, leaving user-modified plugins

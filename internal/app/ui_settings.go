@@ -465,6 +465,18 @@ func (a *app) settingsSections(c *ui.Context, p palette) []settingsSection {
 	}
 
 		add("local-lyrics", T("Local Lyrics"), iconLyrics, func(row settingsRow, block settingsBlock) {
+		coversOn := s.localAutoCoversEnabled()
+		row(T("Auto-Match Local Covers"), T("Automatically match and cache album artwork for coverless local songs"), func() {
+			if ui.Switch(c.Key("local-auto-covers"), &coversOn).Label(T("Auto-Match Local Covers")).Changed() {
+				v := coversOn
+				s.LocalAutoCovers = &v
+				a.changed()
+				if v {
+					a.localCoversTried = nil
+					a.maybeAutoMatchLocalCover()
+				}
+			}
+		})
 		on := s.localAutoLyricsEnabled()
 		row(T("Auto-Match Local Lyrics"), T("Automatically match or transcribe lyrics on first play and save them permanently for offline display"), func() {
 			if ui.Switch(c.Key("local-auto-lyrics"), &on).Label(T("Auto-Match Local Lyrics")).Changed() {

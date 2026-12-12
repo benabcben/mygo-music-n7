@@ -531,6 +531,33 @@ func (p *Player) RemoveTrack(source, id string) {
 	p.loadSkipping(nextAtAfterRemoval, 0, forward, false, 0)
 }
 
+// UpdateTrackImage applies imageURL to any queued and current track matching
+// source and one of ids, triggering system artwork update and sync when changed.
+func (p *Player) UpdateTrackImage(source string, ids []string, imageURL string) {
+	if imageURL == "" || len(ids) == 0 {
+		return
+	}
+	set := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		set[id] = true
+	}
+	changed := false
+	for i := range p.queue {
+		if p.queue[i].Source == source && set[p.queue[i].ID] && p.queue[i].Album.ImageURL != imageURL {
+			p.queue[i].Album.ImageURL = imageURL
+			changed = true
+		}
+	}
+	if p.track != nil && p.track.Source == source && set[p.track.ID] && p.track.Album.ImageURL != imageURL {
+		p.track.Album.ImageURL = imageURL
+		p.loadCover(p.gen, p.track)
+		changed = true
+	}
+	if changed {
+		p.sync()
+	}
+}
+
 // TogglePlay pauses, fading out, or plays, fading in.
 func (p *Player) TogglePlay() {
 	if p.remote != nil && p.remote.started {
